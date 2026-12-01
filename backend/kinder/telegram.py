@@ -373,6 +373,9 @@ def handle_update(db, tg, update, public_url=''):
 
 def send_welcome(tg, chat_id, lang, caption, markup):
     """Branded banner with the greeting as caption; falls back to plain text."""
+    from . import app as A
+    if A.new_year():
+        caption = t(lang, 'ny_greeting') + '\n\n' + caption
     if PUBLIC_URL.startswith('https://'):
         caption = caption + '\n\n' + t(lang, 'site', url=f'{PUBLIC_URL}/?lang={lang}')
         try:

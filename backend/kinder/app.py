@@ -43,6 +43,12 @@ def today():
     return now().astimezone(ZONE).date()
 
 
+def new_year(d=None):
+    """Festive look from 1 December up to (not including) 15 January, every year."""
+    d = d or today()
+    return d.month == 12 or (d.month == 1 and d.day < 15)
+
+
 # ---------------------------------------------------------------- plumbing
 
 class ApiError(Exception):

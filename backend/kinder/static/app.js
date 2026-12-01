@@ -938,6 +938,10 @@ async function pageAudit(main) {
 }
 
 /* ------------------------------------------------------------- boot */
+// Same window as app.new_year(): 1 Dec – 14 Jan.
+function isNewYear() { const [, m, d] = todayISO().split('-').map(Number); return m === 12 || (m === 1 && d < 15); }
+if (isNewYear()) document.body.classList.add('ny');
+
 window.addEventListener('hashchange', () => {
   if (!state.me || location.hash.slice(1) === state.key) return;
   const [page, arg] = location.hash.slice(1).split('/');

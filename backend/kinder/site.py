@@ -9,7 +9,7 @@ from . import i18n
 TEXT = {
     'ru': {
         'title': 'Kinder Spa — детский массаж, гидромассаж и бассейн',
-        'h1': 'Массаж, гидромассаж и бассейн для детей',
+        'h1': 'Массаж, гидромассаж и бассейн для детей', 'ny': 'С Новым годом! 🎄',
         'book': 'Записаться в Telegram', 'call': 'Позвонить', 'other_lang': "O'zbekcha", 'other_code': 'uz',
         'services': 'Услуги', 'minutes': 'мин', 'from': 'от', 'specialists_of': 'Ведут', 'prices': 'Абонементы и цены',
         'visits': 'посещений', 'days': 'дней', 'price_ask': 'Стоимость уточняйте у администратора.',
@@ -24,7 +24,7 @@ TEXT = {
     },
     'uz': {
         'title': 'Kinder Spa — bolalar massaji, gidromassaj va basseyn',
-        'h1': 'Bolalar uchun massaj, gidromassaj va basseyn',
+        'h1': 'Bolalar uchun massaj, gidromassaj va basseyn', 'ny': 'Yangi yil muborak! 🎄',
         'book': 'Telegram orqali yozilish', 'call': "Qo'ng'iroq qilish", 'other_lang': 'Русский', 'other_code': 'ru',
         'services': 'Xizmatlar', 'minutes': 'daqiqa', 'from': '', 'specialists_of': 'Mutaxassislar', 'prices': 'Abonementlar va narxlar',
         'visits': 'ta tashrif', 'days': 'kun', 'price_ask': "Narxni administratordan so'rang.",
@@ -144,7 +144,7 @@ def render(data, lang, public_url):
 <link rel="preload" href="/assets/fonts/Nunito.ttf" as="font" type="font/ttf" crossorigin>
 <link rel="stylesheet" href="/assets/site.css">
 </head>
-<body>
+<body{' class="ny"' if data.get('new_year') else ''}>
 <header class="top wrap">
   <a class="logo" href="/?lang={lang}"><img src="/admin/static/icon.svg" alt="" width="36" height="36">Kinder Spa</a>
   <nav class="top-nav">
@@ -155,6 +155,7 @@ def render(data, lang, public_url):
 <main>
 <section class="hero wrap">
   <div class="hero-text">
+    {f'<p class="ny-greet">{T["ny"]}</p>' if data.get('new_year') else ''}
     <h1>{T["h1"]}</h1>
     <p class="lead">{e(about)}</p>
     <div class="cta">{"".join(cta)}</div>
@@ -207,7 +208,8 @@ def load(db, bot_username):
     with db.conn() as c:
         x = DbCtx(c)
         return {'services': [s for s in A.services_list(x) if s['active']], 'specialists': A.specialists_list(x),
-                'plans': A.plans_query(x, True), 'settings': A.load_settings(x), 'bot_username': bot_username}
+                'plans': A.plans_query(x, True), 'settings': A.load_settings(x), 'bot_username': bot_username,
+                'new_year': A.new_year()}
 
 
 async def home(request):

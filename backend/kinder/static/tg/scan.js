@@ -144,5 +144,8 @@
     loadToday();
     scan();
   }
+  // Same window as app.new_year(): 1 Dec – 14 Jan.
+  const [, m, d] = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Tashkent' }).split('-').map(Number);
+  if (m === 12 || (m === 1 && d < 15)) document.body.classList.add('ny');
   start();
 }());

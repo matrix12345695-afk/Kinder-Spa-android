@@ -25,6 +25,8 @@ T = {
     # ------------------------------------------------------------ login
     'choose_lang': {'ru': 'Выберите язык / Tilni tanlang:', 'uz': 'Выберите язык / Tilni tanlang:'},
     'lang_set': {'ru': 'Язык: русский.', 'uz': "Til: o'zbekcha."},
+    'ny_greeting': {'ru': '🎄 С Новым годом от Kinder Spa! Здоровья и радости вашим малышам ❄️',
+                    'uz': "🎄 Kinder Spa jamoasi sizni Yangi yil bilan tabriklaydi! Farzandlaringizga sog'lik va quvonch tilaymiz ❄️"},
     'welcome': {'ru': 'Здравствуйте! 👋 Добро пожаловать в <b>Kinder Spa</b> — детский центр массажа, гидромассажа и бассейна ❤️\n\n'
                       'Здесь можно записаться на занятие, показать QR-код на входе и следить за абонементом.\n\n'
                       'Чтобы войти, отправьте <b>логин</b>, который вам выдали на ресепшене.\nОтменить: /cancel',

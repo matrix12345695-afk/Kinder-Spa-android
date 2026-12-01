@@ -174,3 +174,23 @@ pre.json { white-space: pre-wrap; font-size: 12px; margin: 0; color: var(--muted
   body > *:not(#print-root) { display: none !important; }
   #print-root { display: block; width: 72mm; font: 12px/1.4 monospace; color: #000; }
 }
+
+/* New Year look: <body class="ny"> from 1 Dec to 14 Jan (app.new_year); goes away by itself on 15 Jan. */
+body.ny::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 50;
+  background-image: radial-gradient(circle, rgba(140,185,230,.55) 0 2px, transparent 3px),
+    radial-gradient(circle, rgba(140,185,230,.4) 0 1.5px, transparent 2.5px),
+    radial-gradient(circle, rgba(120,200,180,.45) 0 2.5px, transparent 3.5px);
+  background-size: 120px 120px, 80px 80px, 170px 170px; background-position: 0 0, 40px 60px, 90px 20px;
+  animation: ny-snow 22s linear infinite; }
+body.ny::after { content: ''; position: fixed; top: 0; left: 0; right: 0; height: 16px; pointer-events: none; z-index: 60;
+  background: radial-gradient(circle at 10px 9px, #D7374A 0 4px, transparent 5px) 0 0 / 66px 16px repeat-x,
+    radial-gradient(circle at 32px 11px, #F2B33D 0 4px, transparent 5px) 0 0 / 66px 16px repeat-x,
+    radial-gradient(circle at 54px 9px, #2E9E6B 0 4px, transparent 5px) 0 0 / 66px 16px repeat-x,
+    linear-gradient(#7A5A61, #7A5A61) 0 4px / 100% 1px no-repeat;
+  animation: ny-blink 2.4s ease-in-out infinite alternate; }
+body.ny .logo::after, body.ny .brand::after, body.ny header b::after { content: ' 🎄'; }
+.ny-greet { display: inline-block; margin: 0 0 14px; padding: 6px 16px; border-radius: 999px; background: #FFEFC2; color: #C42E40; font-weight: 800; }
+@keyframes ny-snow { to { background-position: 120px 600px, 120px 620px, 260px 700px; } }
+@keyframes ny-blink { to { filter: brightness(1.35) saturate(1.2); } }
+@media (prefers-reduced-motion: reduce) { body.ny::before, body.ny::after { animation: none; } }
+@media print { body.ny::before, body.ny::after { display: none; } }
