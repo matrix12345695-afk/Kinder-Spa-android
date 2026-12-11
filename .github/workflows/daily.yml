@@ -1,21 +1,33 @@
 name: daily-reminders
 
-# Every morning at 08:17 Tashkent (03:17 UTC): parent reminders + staff digest in Telegram.
-# GitHub often starts it hours late; the service also runs the job itself once it is awake.
-# The endpoint is idempotent per day and accepts calls without a secret 08:00-21:00 Tashkent.
+# Every morning from 08:17 Tashkent (03:17 UTC): parent reminders + staff digest in Telegram.
+# GitHub often starts scheduled runs many hours late, so there are several start times and the
+# service also runs the job itself once it is awake during working hours. The endpoint is
+# idempotent per day and accepts calls without a secret 08:00-21:00 Tashkent.
+# A run that GitHub starts after 21:00 (or before 08:00) without KINDER_CRON_SECRET is skipped
+# as a success: no messages to parents at night, and the next morning run sends them.
 on:
   schedule:
-    - cron: '17 3 * * *'
+    - cron: '17 3,6,9,12 * * *'
   workflow_dispatch:
 
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Wake service and run daily job
         env:
           SECRET: ${{ secrets.KINDER_CRON_SECRET }}
         run: |
+          hour=$(TZ=Asia/Tashkent date +%-H)
+          now=$(TZ=Asia/Tashkent date '+%Y-%m-%d %H:%M')
+          if [ -z "$SECRET" ] && { [ "$hour" -lt 8 ] || [ "$hour" -ge 21 ]; }; then
+            echo "::notice::Started at $now Tashkent, outside 08:00-21:00. Skipped; the service sends today's reminders itself once it is awake in working hours."
+            exit 0
+          fi
+          echo "Started at $now Tashkent"
           curl -fsS --retry 5 --retry-delay 20 --retry-all-errors --max-time 120 -o /dev/null https://kinder-spa.onrender.com/health || true
           curl -fsS --retry 3 --retry-delay 15 --retry-all-errors --max-time 120 \
             -X POST -H "X-Cron-Secret: $SECRET" https://kinder-spa.onrender.com/api/cron/daily
+          echo
