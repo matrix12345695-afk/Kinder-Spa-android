@@ -769,35 +769,40 @@ def specialists_list(x):
     return out
 
 
-@api('/specialists/{id}/photo', ('PUT',))
-def specialist_photo_put(x):
-    sid = ident(x.params['id'])
-    ctype, data = read_image(x)
-    with x.c.transaction():
-        found(x.one('SELECT id FROM specialists WHERE id=%s', (sid,)))
-        x.c.execute('''INSERT INTO specialist_photos(specialist_id, content_type, data) VALUES (%s,%s,%s)
-            ON CONFLICT (specialist_id) DO UPDATE SET content_type=EXCLUDED.content_type, data=EXCLUDED.data, updated_at=now()''',
-                    (sid, ctype, data))
-        x.audit('specialist_photo', 'specialist', sid)
-    return {'ok': True}
+def single_photo_routes(path, owner, table, fk, entity):
+    """PUT/DELETE (staff) and public GET of the one photo of a specialist or a plan.
+    Table and column names come from this module only, never from the request."""
+    @api(f'/{path}/{{id}}/photo', ('PUT',))
+    def put(x):
+        oid = ident(x.params['id'])
+        ctype, data = read_image(x)
+        with x.c.transaction():
+            found(x.one(f'SELECT id FROM {owner} WHERE id=%s', (oid,)))
+            x.c.execute(f'''INSERT INTO {table}({fk}, content_type, data) VALUES (%s,%s,%s)
+                ON CONFLICT ({fk}) DO UPDATE SET content_type=EXCLUDED.content_type, data=EXCLUDED.data, updated_at=now()''',
+                        (oid, ctype, data))
+            x.audit(f'{entity}_photo', entity, oid)
+        return {'ok': True}
+
+    @api(f'/{path}/{{id}}/photo', ('DELETE',))
+    def delete(x):
+        oid = ident(x.params['id'])
+        with x.c.transaction():
+            x.c.execute(f'DELETE FROM {table} WHERE {fk}=%s', (oid,))
+            x.audit(f'{entity}_photo_delete', entity, oid)
+        return {'ok': True}
+
+    @api(f'/{path}/{{id}}/photo', roles=None)
+    def get(x):
+        row = found(x.one(f'''SELECT p.content_type, p.data FROM {table} p JOIN {owner} o ON o.id = p.{fk}
+            WHERE p.{fk}=%s AND o.active''', (ident(x.params['id']),)))
+        # URLs carry ?v=<updated_at>, so a new photo is a new URL
+        return Response(bytes(row['data']), media_type=row['content_type'],
+                        headers={'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff'})
 
 
-@api('/specialists/{id}/photo', ('DELETE',))
-def specialist_photo_delete(x):
-    sid = ident(x.params['id'])
-    with x.c.transaction():
-        x.c.execute('DELETE FROM specialist_photos WHERE specialist_id=%s', (sid,))
-        x.audit('specialist_photo_delete', 'specialist', sid)
-    return {'ok': True}
-
-
-@api('/specialists/{id}/photo', roles=None)
-def specialist_photo_get(x):
-    row = found(x.one('''SELECT p.content_type, p.data FROM specialist_photos p JOIN specialists s ON s.id = p.specialist_id
-        WHERE p.specialist_id=%s AND s.active''', (ident(x.params['id']),)))
-    # URLs carry ?v=<updated_at>, so a new photo is a new URL
-    return Response(bytes(row['data']), media_type=row['content_type'],
-                    headers={'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff'})
+single_photo_routes('specialists', 'specialists', 'specialist_photos', 'specialist_id', 'specialist')
+single_photo_routes('plans', 'plans', 'plan_photos', 'plan_id', 'plan')
 
 
 def save_specialist(x, sid):
@@ -838,7 +843,8 @@ def specialist_update(x):
 
 
 def plans_query(x, active_only):
-    rows = x.all('SELECT * FROM plans' + (' WHERE active' if active_only else '') + ' ORDER BY active DESC, name')
+    rows = x.all('''SELECT p.*, floor(extract(epoch FROM ph.updated_at))::bigint AS photo_v
+        FROM plans p LEFT JOIN plan_photos ph ON ph.plan_id = p.id''' + (' WHERE p.active' if active_only else '') + ' ORDER BY p.active DESC, p.name')
     items = x.all('''SELECT pi.plan_id, pi.service_id, pi.visits, s.name_ru, s.code FROM plan_items pi
         JOIN services s ON s.id=pi.service_id ORDER BY s.sort, s.id''')
     for r in rows:
@@ -871,8 +877,10 @@ def plan_create(x):
     validity = integer(x.body.get('validity_days'), 'validity_days', lo=1, hi=730)
     price = money(x.body.get('price'), 'price') or Decimal('0')
     items = parse_items(x.body.get('items'))
+    desc_ru, desc_uz = text(x.body, 'description_ru', max_len=3000), text(x.body, 'description_uz', max_len=3000)
     with x.c.transaction():
-        row = x.one('INSERT INTO plans(name, validity_days, price) VALUES (%s,%s,%s) RETURNING id', (name, validity, price))
+        row = x.one('''INSERT INTO plans(name, validity_days, price, description_ru, description_uz) VALUES (%s,%s,%s,%s,%s)
+            RETURNING id''', (name, validity, price, desc_ru, desc_uz))
         for sid, visits in items.items():
             x.c.execute('INSERT INTO plan_items VALUES (%s,%s,%s)', (row['id'], sid, visits))
         x.audit('create_plan', 'plan', row['id'], name=name, price=price, items=items)
@@ -888,8 +896,9 @@ def plan_update(x):
         validity = integer(x.body.get('validity_days'), 'validity_days', lo=1, hi=730) if 'validity_days' in x.body else cur['validity_days']
         price = money(x.body.get('price'), 'price') if 'price' in x.body else cur['price']
         active = boolean(x.body, 'active') if 'active' in x.body else cur['active']
-        x.c.execute('UPDATE plans SET name=%s, validity_days=%s, price=%s, active=%s WHERE id=%s',
-                    (name, validity, price if price is not None else cur['price'], active, pid))
+        desc = {k: text(x.body, k, max_len=3000) if k in x.body else cur[k] for k in ('description_ru', 'description_uz')}
+        x.c.execute('UPDATE plans SET name=%s, validity_days=%s, price=%s, active=%s, description_ru=%s, description_uz=%s WHERE id=%s',
+                    (name, validity, price if price is not None else cur['price'], active, desc['description_ru'], desc['description_uz'], pid))
         if 'items' in x.body:
             items = parse_items(x.body['items'])
             x.c.execute('DELETE FROM plan_items WHERE plan_id=%s', (pid,))
@@ -1653,7 +1662,7 @@ def create_app(database_url=None, connect=None, migrate=True, telegram_api=None)
             log.warning('superadmin bootstrap: %s', 'created' if created else 'skipped (already exists)')
 
     from . import site
-    routes = [Route('/health', health), Route('/', site.home), Route('/specialist/{id:int}', site.specialist), Mount('/assets', StaticFiles(directory=STATIC), name='assets'),
+    routes = [Route('/health', health), Route('/', site.home), Route('/specialist/{id:int}', site.specialist), Route('/plan/{id:int}', site.plan), Mount('/assets', StaticFiles(directory=STATIC), name='assets'),
               Route('/admin', lambda r: RedirectResponse('/admin/')), Route('/admin/', admin_index),
               Mount('/admin/static', StaticFiles(directory=STATIC), name='static'),
               Route('/telegram/webhook', telegram_webhook, methods=['POST']),

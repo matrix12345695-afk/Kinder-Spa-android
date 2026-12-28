@@ -122,6 +122,8 @@ T = {
                     'uz': "Bo'lmadi. Qaytadan urinib ko'ring yoki qabulxonaga murojaat qiling."},
     'err_slot_full': {'ru': 'На это время мест больше нет. Выберите другое.', 'uz': "Bu vaqtga joy qolmadi. Boshqa vaqtni tanlang."},
     'err_slot_in_past': {'ru': 'Это время уже прошло.', 'uz': "Bu vaqt o'tib ketgan."},
+    'err_child_busy': {'ru': 'В это время ребёнок уже записан на другое занятие. Выберите другое время.',
+                       'uz': "Bu vaqtda bola boshqa mashg'ulotga yozilgan. Boshqa vaqtni tanlang."},
     'err_slot_cancelled': {'ru': 'Занятие отменено.', 'uz': "Mashg'ulot bekor qilingan."},
     'err_slot_not_found': {'ru': 'Занятие не найдено.', 'uz': "Mashg'ulot topilmadi."},
     'err_already_booked': {'ru': 'Вы уже записаны на это время.', 'uz': 'Siz bu vaqtga allaqachon yozilgansiz.'},

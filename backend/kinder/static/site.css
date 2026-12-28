@@ -168,6 +168,26 @@ div.specialist-photo { height: auto; font-size: 6rem; border-radius: 32px; }
   .specialist-photo { max-width: 320px; }
 }
 
+
+/* plans: each row links to its own page */
+.plans li { list-style: none; }
+a.plan { padding: 20px 12px; margin: 0 -12px; color: inherit; text-decoration: none; align-items: center; border-bottom: 1px dashed var(--line); border-radius: 16px; transition: background .15s; }
+.plans li:last-child a.plan { border-bottom: 0; }
+a.plan:last-child { border-bottom: 1px dashed var(--line); }
+.plans li:last-child a.plan:last-child { border-bottom: 0; }
+a.plan:hover { background: var(--milk); }
+a.plan:focus-visible { outline: 3px solid var(--coral); outline-offset: 2px; }
+.plan-main { flex: 1; min-width: 0; }
+.plan-thumb { flex: none; width: 64px; height: 64px; border-radius: 16px; object-fit: cover; }
+.plan-side .more { display: block; margin-top: 4px; color: var(--pom-deep); font-weight: 800; font-size: .9rem; }
+.plan-photo { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 32px; box-shadow: 0 18px 40px rgba(215,55,74,.12); }
+div.plan-photo { position: relative; overflow: hidden; }
+.plan-price { font: 900 2rem/1.2 var(--display); color: var(--pom-deep); margin: 12px 0 18px; }
+.plan-facts { display: grid; gap: 14px; margin: 0 0 22px; }
+.plan-facts dt { color: var(--muted); font-size: .9rem; font-weight: 700; }
+.plan-facts dd { margin: 2px 0 0; font-weight: 700; }
+.plan-facts ul { margin: 0; padding-left: 20px; }
+
 /* New Year look: <body class="ny"> from 1 Dec to 14 Jan (app.new_year); goes away by itself on 15 Jan. */
 body.ny::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 50;
   background-image: radial-gradient(circle, rgba(140,185,230,.55) 0 2px, transparent 3px),

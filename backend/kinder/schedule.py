@@ -78,6 +78,12 @@ def slots_list(x):
     return slots
 
 
+def specialist_busy(x, specialist_id, starts_at, minutes):
+    """Another live slot of this specialist overlaps [starts_at, starts_at + minutes)."""
+    return bool(specialist_id) and bool(x.one('''SELECT 1 FROM slots WHERE specialist_id=%s AND cancelled_at IS NULL
+        AND starts_at < %s AND ends_at > %s LIMIT 1''', (specialist_id, starts_at + timedelta(minutes=minutes), starts_at)))
+
+
 def slot_insert(x, service_id, specialist_id, starts_at, minutes, capacity, note=''):
     row = x.one(f'''INSERT INTO slots(service_id, specialist_id, starts_at, ends_at, capacity, note, created_by)
         VALUES (%s,%s,%s,%s,%s,%s,%s)
@@ -102,9 +108,14 @@ def slot_create(x):
     service_id, specialist_id, minutes, capacity = slot_params(x)
     starts = datetime.combine(day(x.body.get('date'), 'date', required=True), parse_hhmm(x.body.get('time')), ZONE)
     with x.c.transaction():
+        if specialist_id:  # serialise slot creation per specialist so two admins cannot overlap them concurrently
+            x.one('SELECT id FROM specialists WHERE id=%s FOR UPDATE', (specialist_id,))
         sid = slot_insert(x, service_id, specialist_id, starts, minutes, capacity, text(x.body, 'note', max_len=300))
         if not sid:
             raise ApiError(409, 'slot_exists')
+        if x.one('''SELECT 1 FROM slots WHERE specialist_id=%s AND cancelled_at IS NULL AND id<>%s
+                AND starts_at < %s AND ends_at > %s LIMIT 1''', (specialist_id, sid, starts + timedelta(minutes=minutes), starts)):
+            raise ApiError(409, 'specialist_busy')
         x.audit('create_slot', 'slot', sid, starts_at=starts, capacity=capacity)
     return {'id': sid}
 
@@ -123,8 +134,10 @@ def slots_generate(x):
     if not isinstance(times, list) or not 1 <= len(times) <= 30:
         raise ApiError(400, 'invalid_field', 'times')
     hhmm = sorted({parse_hhmm(t) for t in times})
-    created = skipped = 0
+    created = skipped = busy = 0
     with x.c.transaction():
+        if specialist_id:
+            x.one('SELECT id FROM specialists WHERE id=%s FOR UPDATE', (specialist_id,))
         d = start
         while d <= end:
             if d.weekday() in weekdays:
@@ -132,14 +145,19 @@ def slots_generate(x):
                     starts = datetime.combine(d, t, ZONE)
                     if starts <= now():
                         continue
-                    if slot_insert(x, service_id, specialist_id, starts, minutes, capacity):
+                    if x.one('''SELECT 1 FROM slots WHERE service_id=%s AND coalesce(specialist_id, 0)=coalesce(%s, 0)
+                            AND starts_at=%s AND cancelled_at IS NULL''', (service_id, specialist_id, starts)):
+                        skipped += 1   # the same slot already exists
+                    elif specialist_busy(x, specialist_id, starts, minutes):
+                        busy += 1      # the specialist has another session at that time
+                    elif slot_insert(x, service_id, specialist_id, starts, minutes, capacity):
                         created += 1
                     else:
                         skipped += 1
             d += timedelta(days=1)
-        x.audit('generate_slots', 'service', service_id, created=created, skipped=skipped,
+        x.audit('generate_slots', 'service', service_id, created=created, skipped=skipped, busy=busy,
                 period=f'{start}..{end}', weekdays=weekdays, times=[t.strftime('%H:%M') for t in hhmm], capacity=capacity)
-    return {'created': created, 'skipped': skipped}
+    return {'created': created, 'skipped': skipped, 'busy': busy}
 
 
 @api('/slots/{id}', ('PATCH',))
@@ -231,6 +249,12 @@ def create_booking(x, slot_id, client_id, child_id, subscription_id=None, by_sta
     if x.one("""SELECT 1 FROM bookings WHERE slot_id=%s AND client_id=%s AND child_id IS NOT DISTINCT FROM %s
                 AND status IN ('booked','attended')""", (sl['id'], client_id, child_id)):
         raise ApiError(409, 'already_booked')
+    # the same child cannot be in two places at once (other children of the family can)
+    if x.one("""SELECT 1 FROM bookings b JOIN slots s ON s.id = b.slot_id
+                WHERE b.client_id=%s AND b.child_id IS NOT DISTINCT FROM %s AND b.status='booked'
+                  AND s.cancelled_at IS NULL AND s.id <> %s AND s.starts_at < %s AND s.ends_at > %s LIMIT 1""",
+             (client_id, child_id, sl['id'], sl['ends_at'], sl['starts_at'])):
+        raise ApiError(409, 'child_busy')
     row = x.one('''INSERT INTO bookings(slot_id, subscription_id, client_id, child_id, created_by)
         VALUES (%s,%s,%s,%s,%s) RETURNING id''', (sl['id'], sid, client_id, child_id, x.user['id']))
     x.audit('book', 'subscription', sid, booking_id=row['id'], slot_id=sl['id'], starts_at=sl['starts_at'], child_id=child_id)

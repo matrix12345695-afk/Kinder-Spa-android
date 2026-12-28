@@ -12,14 +12,15 @@ TEXT = {
         'h1': 'Массаж, гидромассаж и бассейн для детей', 'ny': 'С Новым годом! 🎄',
         'book': 'Записаться в Telegram', 'call': 'Позвонить', 'other_lang': "O'zbekcha", 'other_code': 'uz',
         'services': 'Услуги', 'minutes': 'мин', 'from': 'от', 'specialists_of': 'Ведут', 'prices': 'Абонементы и цены',
-        'visits': 'посещений', 'days': 'дней', 'price_ask': 'Стоимость уточняйте у администратора.',
+        'visits': ('посещение', 'посещения', 'посещений'), 'days': ('день', 'дня', 'дней'), 'price_ask': 'Стоимость уточняйте у администратора.',
         'how': 'Как это работает',
         'steps': ['Оформите абонемент на ресепшене и получите логин и пароль.',
                   'Откройте наш Telegram-бот и войдите — там остаток посещений и история.',
                   'Запишитесь на удобный день и время прямо в боте.',
                   'Покажите QR-код из бота на ресепшене — посещение отметится само.'],
         'team': 'Специалисты', 'contacts': 'Ждём вас', 'address': 'Адрес', 'hours': 'Часы работы', 'phone': 'Телефон',
-        'more': 'Подробнее', 'no_bio': 'Скоро здесь появится рассказ о специалисте.',
+        'more': 'Подробнее', 'no_bio': 'Скоро здесь появится рассказ о специалисте.', 'valid': 'Срок действия', 'includes': 'Что входит',
+        'plan_no_desc': 'Подробности расскажет администратор.', 'all_prices': 'Все абонементы',
         'map': 'Открыть на карте', 'staff': 'Вход для сотрудников', 'rules': 'Отмена записи в бассейн — бесплатно до 19:00 накануне.',
         'meta': 'Детский оздоровительный центр: массаж, гидромассаж и бассейн. Запись и абонементы в Telegram-боте.',
     },
@@ -28,14 +29,15 @@ TEXT = {
         'h1': 'Bolalar uchun massaj, gidromassaj va basseyn', 'ny': 'Yangi yil muborak! 🎄',
         'book': 'Telegram orqali yozilish', 'call': "Qo'ng'iroq qilish", 'other_lang': 'Русский', 'other_code': 'ru',
         'services': 'Xizmatlar', 'minutes': 'daqiqa', 'from': '', 'specialists_of': 'Mutaxassislar', 'prices': 'Abonementlar va narxlar',
-        'visits': 'ta tashrif', 'days': 'kun', 'price_ask': "Narxni administratordan so'rang.",
+        'visits': ('ta tashrif',) * 3, 'days': ('kun',) * 3, 'price_ask': "Narxni administratordan so'rang.",
         'how': 'Qanday ishlaydi',
         'steps': ['Qabulxonada abonement rasmiylashtiring va login hamda parol oling.',
                   'Telegram botimizni oching va kiring — u yerda qolgan tashriflar va tarix bor.',
                   'Botning o‘zida qulay kun va vaqtga yoziling.',
                   "Qabulxonada botdagi QR-kodni ko'rsating — tashrif avtomatik belgilanadi."],
         'team': 'Mutaxassislar', 'contacts': 'Sizni kutamiz', 'address': 'Manzil', 'hours': 'Ish vaqti', 'phone': 'Telefon',
-        'more': 'Batafsil', 'no_bio': "Tez orada bu yerda mutaxassis haqida ma'lumot paydo bo'ladi.",
+        'more': 'Batafsil', 'no_bio': "Tez orada bu yerda mutaxassis haqida ma'lumot paydo bo'ladi.", 'valid': 'Amal qilish muddati', 'includes': 'Tarkibi',
+        'plan_no_desc': "Batafsil ma'lumotni administrator beradi.", 'all_prices': 'Barcha abonementlar',
         'map': "Xaritada ko'rish", 'staff': 'Xodimlar uchun kirish', 'rules': "Basseynga yozuvni oldingi kuni soat 19:00 gacha bepul bekor qilish mumkin.",
         'meta': "Bolalar sog'lomlashtirish markazi: massaj, gidromassaj va basseyn. Yozilish va abonementlar Telegram botda.",
     },
@@ -53,6 +55,46 @@ RIPPLES = '''<svg class="ripples" viewBox="0 0 600 600" aria-hidden="true" focus
 
 def money(v, lang):
     return f"{int(v):,}".replace(',', ' ') + ' ' + i18n.CURRENCY[lang]
+
+
+def plural(n, forms):
+    """'1 посещение', '3 посещения', '5 посещений' (forms: one, few, many)."""
+    n10, n100 = n % 10, n % 100
+    form = forms[0] if n10 == 1 and n100 != 11 else forms[1] if 2 <= n10 <= 4 and not 12 <= n100 <= 14 else forms[2]
+    return f'{n} {form}'
+
+
+def plan_contents(p, data, lang):
+    return '; '.join(f'{e(service_name(data, i["service_id"], lang))}, {plural(i["visits"], TEXT[lang]["visits"])}' for i in p['items'])
+
+
+def render_plan(data, lang, public_url, p):
+    T = TEXT[lang]
+    desc = (p.get('description_uz') if lang == 'uz' else '') or p.get('description_ru') or ''
+    paras = ''.join(f'<p>{e(par)}</p>' for par in desc.split('\n') if par.strip()) or f'<p class="muted">{T["plan_no_desc"]}</p>'
+    items = ''.join(f'<li>{e(service_name(data, i["service_id"], lang))} — {plural(i["visits"], T["visits"])}</li>' for i in p['items'])
+    bot = data['bot_username']
+    cta = f'<a class="btn btn-primary" href="https://t.me/{e(bot)}" rel="noopener">{T["book"]}</a>' if bot else ''
+    photo = (f'<img class="plan-photo" src="/api/plans/{p["id"]}/photo?v={p["photo_v"]}" alt="{e(p["name"])}">' if p.get('photo_v')
+             else '<div class="plan-photo svc-art" aria-hidden="true"><span></span><span></span><span></span></div>')
+    og = f'{public_url}/api/plans/{p["id"]}/photo?v={p["photo_v"]}' if public_url and p.get('photo_v') else ''
+    body = f'''<section class="specialist plan-page wrap">
+  <a class="back" href="/?lang={lang}#prices">← {T["all_prices"]}</a>
+  <div class="specialist-card">
+    {photo}
+    <div class="specialist-text">
+      <h1>{e(p["name"])}</h1>
+      <p class="plan-price">{money(p["price"], lang)}</p>
+      <dl class="plan-facts">
+        <div><dt>{T["includes"]}</dt><dd><ul>{items}</ul></dd></div>
+        <div><dt>{T["valid"]}</dt><dd>{plural(p["validity_days"], T["days"])}</dd></div>
+      </dl>
+      <div class="specialist-bio">{paras}</div>
+      <div class="cta">{cta}</div>
+    </div>
+  </div>
+</section>'''
+    return page(T, lang, data, f'{p["name"]} — Kinder Spa', (desc or T['meta'])[:160], og, f'/plan/{p["id"]}?lang={T["other_code"]}', body)
 
 
 def render(data, lang, public_url):
@@ -101,10 +143,11 @@ def render(data, lang, public_url):
     plans = sorted((p for p in data['plans'] if p['price'] > 0),
                    key=lambda p: (len(p['items']) > 1, order.get(p['items'][0]['service_id'], (99, 0)) if p['items'] else (99, 0), p['price']))
     if plans:
-        rows = ''.join(f'''<li class="plan">
-  <div><h3>{e(p["name"])}</h3><p>{"; ".join(f'{e(service_name(data, i["service_id"], lang))}, {i["visits"]} {T["visits"]}' for i in p["items"])}</p></div>
-  <div class="plan-side"><strong>{money(p["price"], lang)}</strong><span>{p["validity_days"]} {T["days"]}</span></div>
-</li>''' for p in plans)
+        rows = ''.join(f'''<li><a class="plan" href="/plan/{p["id"]}?lang={lang}">
+  {f'<img class="plan-thumb" src="/api/plans/{p["id"]}/photo?v={p["photo_v"]}" alt="" loading="lazy">' if p.get("photo_v") else ''}
+  <div class="plan-main"><h3>{e(p["name"])}</h3><p>{plan_contents(p, data, lang)}</p></div>
+  <div class="plan-side"><strong>{money(p["price"], lang)}</strong><span>{plural(p["validity_days"], T["days"])}</span><span class="more">{T["more"]} →</span></div>
+</a></li>''' for p in plans)
         prices_html = f'<ul class="plans">{rows}</ul>'
     else:
         prices_html = f'<p class="muted">{T["price_ask"]}</p>'
@@ -282,3 +325,14 @@ async def specialist(request):
     if not p:
         return RedirectResponse(f'/?lang={lang}#team', status_code=302)
     return HTMLResponse(render_specialist(data, lang, st.public_url, p), headers={'Cache-Control': 'no-cache'})
+
+
+async def plan(request):
+    lang = pick_lang(request)
+    st = request.app.state
+    data = await run_in_threadpool(load, st.db, getattr(st, 'bot_username', '') or '')
+    pid = request.path_params['id']
+    p = next((p for p in data['plans'] if p['id'] == pid and p['price'] > 0), None)
+    if not p:
+        return RedirectResponse(f'/?lang={lang}#prices', status_code=302)
+    return HTMLResponse(render_plan(data, lang, st.public_url, p), headers={'Cache-Control': 'no-cache'})

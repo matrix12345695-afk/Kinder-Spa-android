@@ -21,7 +21,8 @@ const ERRORS = {
   invalid_image: 'Файл не похож на изображение', image_too_large: 'Фото больше 2 МБ', too_many_photos: 'Не больше 10 фото',
   overpayment: 'Сумма больше долга по абонементу', already_voided: 'Оплата уже отменена',
   void_needs_superadmin: 'Отменить можно только свою оплату за сегодня; остальные — главный администратор',
-  slot_full: 'Мест на это время больше нет', slot_in_past: 'Это время уже прошло', slot_cancelled: 'Занятие отменено',
+  slot_full: 'Мест на это время больше нет', slot_in_past: 'Это время уже прошло',
+  child_busy: 'Ребёнок в это время уже записан на другое занятие', specialist_busy: 'У специалиста в это время уже есть занятие', slot_cancelled: 'Занятие отменено',
   slot_exists: 'Такое занятие уже есть в расписании', already_booked: 'Уже записан на это время',
   all_visits_reserved: 'Все посещения абонемента уже распределены по записям', no_subscription_for_booking: 'Нет активного абонемента на эту услугу и дату',
   choose_child: 'Выберите ребёнка', booking_not_active: 'Запись уже не активна', booking_not_today: 'Отметить приход можно только в день занятия',
@@ -42,7 +43,7 @@ const ACTIONS = {
   reset_password: 'Сброс пароля', change_password: 'Смена пароля', create_service: 'Новая услуга', update_service: 'Изменение услуги',
   add_photo: 'Добавлено фото', delete_photo: 'Удалено фото', create_specialist: 'Новый специалист', update_specialist: 'Изменение специалиста',
   export: 'Выгрузка отчёта', export_backup: 'Резервная копия', payment: 'Оплата', void_payment: 'Отмена оплаты', telegram_link: 'Вход в Telegram-бот', telegram_invite: 'Вход в бот по приглашению', create_invite: 'Приглашение в бот',
-  update_lead: 'Обработка заявки', import_clients: 'Импорт клиентов', specialist_photo: 'Фото специалиста', specialist_photo_delete: 'Удаление фото специалиста',
+  update_lead: 'Обработка заявки', import_clients: 'Импорт клиентов', specialist_photo: 'Фото специалиста', specialist_photo_delete: 'Удаление фото специалиста', plan_photo: 'Фото тарифа', plan_photo_delete: 'Удаление фото тарифа',
   create_slot: 'Новое занятие', generate_slots: 'Создано расписание', update_slot: 'Изменение занятия', cancel_slot: 'Отмена занятия',
   book: 'Запись', cancel_booking: 'Отмена записи', no_show: 'Неявка',
   update_settings: 'Изменение настроек центра', sale: 'Продажа', open_shift: 'Открыта смена', close_shift: 'Закрыта смена',
@@ -795,7 +796,12 @@ async function pagePlans(main) {
   const reload = () => go('plans');
   main.replaceChildren(h('div', { class: 'row between' }, h('h1', {}, 'Тарифы'), h('button', { class: 'btn primary', onclick: () => editPlan(null, services, reload) }, '+ Тариф')),
     h('div', { class: 'card' }, h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Название'), h('th', {}, 'Состав'), h('th', {}, 'Срок'), h('th', {}, 'Цена'), h('th', {}, ''))),
-      h('tbody', {}, plans.map((p) => h('tr', {}, h('td', {}, h('b', {}, p.name), p.active ? null : h('span', { class: 'badge closed' }, ' архив')),
+      h('tbody', {}, plans.map((p) => h('tr', {}, h('td', {}, h('div', { class: 'row spec-cell' },
+        p.photo_v ? h('img', { class: 'spec-photo', src: `/api/plans/${p.id}/photo?v=${p.photo_v}`, alt: '' }) : null,
+        h('div', {}, h('b', {}, p.name), p.active ? null : h('span', { class: 'badge closed' }, ' архив'),
+          p.description_ru ? h('div', { class: 'small muted' }, p.description_ru.slice(0, 90) + (p.description_ru.length > 90 ? '…' : '')) : null,
+          h('div', { class: 'row' }, uploadButton(null, reload, { path: `/plans/${p.id}/photo`, method: 'PUT', label: p.photo_v ? 'Заменить фото' : '+ Фото' }),
+            p.photo_v ? h('button', { class: 'btn small danger', onclick: () => modal('Удалить фото?', h('p', {}, 'Фото пропадёт с сайта.'), { okText: 'Удалить', danger: true, onOk: async () => { await api('DELETE', `/plans/${p.id}/photo`); reload(); } }) }, 'Удалить фото') : null)))),
         h('td', {}, p.items.map((i) => `${i.visits} × ${i.name_ru}`).join(', ')), h('td', {}, p.validity_days, ' дн.'), h('td', {}, fmtMoney(p.price)),
         h('td', {}, h('button', { class: 'btn small', onclick: () => editPlan(p, services, reload) }, 'Изменить')))))))));
 }
@@ -807,6 +813,8 @@ function editPlan(p, services, done) {
       field('Цена, сум', h('input', { name: 'price', type: 'number', min: 0, step: '0.01', value: p ? p.price : 0 }))),
     h('div', { class: 'muted small' }, 'Количество посещений по услугам (пусто — не входит):'),
     services.map((s) => h('div', { class: 'row' }, h('span', {}, s.name_ru), h('input', { type: 'number', min: 1, max: 500, 'data-plan-svc': s.id, value: visits(s.id), class: 'right' }))),
+    field('Описание для сайта (русский)', h('textarea', { name: 'description_ru', rows: 4, placeholder: 'Что входит, для какого возраста, чем полезно. Каждый абзац с новой строки.' }, p ? p.description_ru : '')),
+    field("Описание для сайта (o'zbekcha)", h('textarea', { name: 'description_uz', rows: 4 }, p ? p.description_uz : '')),
     p ? h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'active', checked: p.active }), 'Продаётся') : null,
     h('p', { class: 'small muted' }, 'Изменение тарифа не меняет уже оформленные абонементы.')),
   { onOk: async (f) => {
@@ -896,7 +904,7 @@ function generateSlots(services, specialists, done) {
     const r = await api('POST', '/slots/generate', { service_id: Number(d.service_id), specialist_id: d.specialist_id ? Number(d.specialist_id) : null, from: d.from, to: d.to,
       weekdays: [...f.querySelectorAll('[data-wd]')].filter((x) => x.checked).map((x) => Number(x.dataset.wd)),
       times: d.times.split(/[,\s]+/).filter(Boolean), capacity: Number(d.capacity || 1), duration_min: d.duration_min ? Number(d.duration_min) : null });
-    toast(`Создано занятий: ${r.created}` + (r.skipped ? `, уже были: ${r.skipped}` : '')); done(); } });
+    toast(`Создано занятий: ${r.created}` + (r.skipped ? `, уже были: ${r.skipped}` : '') + (r.busy ? `, пропущено — специалист занят: ${r.busy}` : ''), !!r.busy && !r.created); done(); } });
 }
 function editSlot(s, done) {
   modal('Занятие ' + fmtTime(s.starts_at), h('div', { class: 'stack' }, field('Мест', h('input', { name: 'capacity', type: 'number', min: 1, max: 100, value: s.capacity })),

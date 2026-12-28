@@ -21,7 +21,7 @@ def test_slots_booking_cancellation_rules(owner, server, clock):
     assert gen['created'] == 12        # 6 days x 2 (Sunday excluded); 01.12 10:00 is in the future (now 09:00)
     _, again = owner.post('/api/slots/generate', {'service_id': pool, 'from': '2026-12-01', 'to': '2026-12-07',
                                                   'weekdays': [0, 1, 2, 3, 4, 5], 'times': ['10:00', '17:30'], 'capacity': 2}, expect=200)
-    assert again == {'created': 0, 'skipped': 12}
+    assert again == {'created': 0, 'skipped': 12, 'busy': 0}
     _, slots = owner.get('/api/slots?from=2026-12-03&to=2026-12-03', expect=200)
     thu10 = next(s for s in slots if '10:00' in s['starts_at'] or s['starts_at'].endswith('05:00:00+00:00'))
 
@@ -99,3 +99,31 @@ def test_attendance_no_show_and_slot_cancel(owner, server, clock, fake_telegram)
     _, c = owner.post(f"/api/slots/{s2['id']}/cancel", {'reason': 'специалист заболел'}, expect=200)
     assert c['bookings_cancelled'] == 1
     assert owner.patch(f"/api/slots/{s10['id']}", {'capacity': 1})[0] == 200
+
+
+def test_no_double_booking_of_specialist_or_child(owner, server, clock):
+    clock(datetime(2027, 3, 1, 9, 0, tzinfo=TZ))
+    pool, massage, hydro = (service_id(owner, c) for c in ('pool', 'massage', 'hydromassage'))
+    _, sp = owner.post('/api/specialists', {'full_name': 'Занятой Специалист', 'service_ids': [massage, hydro]}, expect=200)
+    owner.post('/api/slots', {'service_id': massage, 'specialist_id': sp['id'], 'date': '2027-03-02', 'time': '10:00'}, expect=200)
+    # same specialist, another service, overlapping time
+    assert owner.post('/api/slots', {'service_id': hydro, 'specialist_id': sp['id'], 'date': '2027-03-02', 'time': '10:15'})[1]['error'] == 'specialist_busy'
+    assert owner.post('/api/slots', {'service_id': hydro, 'specialist_id': sp['id'], 'date': '2027-03-02', 'time': '10:00'})[1]['error'] == 'specialist_busy'
+    _, gen = owner.post('/api/slots/generate', {'service_id': hydro, 'specialist_id': sp['id'], 'from': '2027-03-02', 'to': '2027-03-02',
+                                                'weekdays': [1], 'times': ['10:00', '11:00'], 'capacity': 1}, expect=200)
+    assert gen == {'created': 1, 'skipped': 0, 'busy': 1}
+    # without a specialist nothing is blocked
+    owner.post('/api/slots', {'service_id': hydro, 'date': '2027-03-02', 'time': '10:00'}, expect=200)
+
+    # child: pool 10:00 (45 min) overlaps pool 10:30 of another slot
+    owner.post('/api/slots', {'service_id': pool, 'date': '2027-03-03', 'time': '10:00', 'capacity': 5}, expect=200)
+    owner.post('/api/slots', {'service_id': pool, 'date': '2027-03-03', 'time': '10:30', 'capacity': 5}, expect=200)
+    owner.post('/api/slots', {'service_id': pool, 'date': '2027-03-03', 'time': '10:45', 'capacity': 5}, expect=200)
+    slots = {s['starts_at'][11:16]: s['id'] for s in owner.get('/api/slots?from=2027-03-03&to=2027-03-03')[1] if s['service_id'] == pool}
+    cl, _, parent = setup_family(owner, server, 'Двое Детей', plan='Бассейн — 8 занятий', children=('Али', 'Вали'), starts='2027-03-01')
+    ali, vali = (k['id'] for k in cl['children'])
+    at = lambda hhmm: next(v for k, v in slots.items() if k == hhmm or k == {'10:00': '05:00', '10:30': '05:30', '10:45': '05:45'}[hhmm])
+    parent.post('/api/my/bookings', {'slot_id': at('10:00'), 'child_id': ali}, expect=200)
+    assert parent.post('/api/my/bookings', {'slot_id': at('10:30'), 'child_id': ali})[1]['error'] == 'child_busy'
+    parent.post('/api/my/bookings', {'slot_id': at('10:30'), 'child_id': vali}, expect=200)   # brother at the same time is fine
+    parent.post('/api/my/bookings', {'slot_id': at('10:45'), 'child_id': ali}, expect=200)    # right after the first one ends

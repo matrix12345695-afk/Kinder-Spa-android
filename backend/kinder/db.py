@@ -12,7 +12,7 @@ HERE = Path(__file__).parent
 MIGRATIONS = [HERE / 'schema.sql', HERE / 'schema_002_telegram.sql', HERE / 'schema_003_payments.sql',
               HERE / 'schema_004_schedule.sql', HERE / 'schema_005_lang.sql',
               HERE / 'schema_006_settings.sql', HERE / 'schema_007_sales.sql', HERE / 'schema_008_leads.sql',
-              HERE / 'schema_009_specialist_photos.sql']  # append new files, never edit applied ones
+              HERE / 'schema_009_specialist_photos.sql', HERE / 'schema_010_plan_pages.sql']  # append new files, never edit applied ones
 
 
 def psycopg_connect(url):
