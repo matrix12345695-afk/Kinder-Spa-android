@@ -198,3 +198,6 @@ body.ny .logo::after, body.ny .brand::after, body.ny header b::after { content: 
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 th.sortable:hover { color: var(--pom, #D7374A); }
 .invite img { align-self: center; image-rendering: pixelated; }
+.spec-cell { align-items: flex-start; flex-wrap: nowrap; }
+.spec-photo { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: none; }
+.empty-photo { display: grid; place-items: center; background: var(--line); font-weight: 800; font-size: 22px; }

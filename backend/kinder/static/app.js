@@ -42,7 +42,7 @@ const ACTIONS = {
   reset_password: 'Сброс пароля', change_password: 'Смена пароля', create_service: 'Новая услуга', update_service: 'Изменение услуги',
   add_photo: 'Добавлено фото', delete_photo: 'Удалено фото', create_specialist: 'Новый специалист', update_specialist: 'Изменение специалиста',
   export: 'Выгрузка отчёта', export_backup: 'Резервная копия', payment: 'Оплата', void_payment: 'Отмена оплаты', telegram_link: 'Вход в Telegram-бот', telegram_invite: 'Вход в бот по приглашению', create_invite: 'Приглашение в бот',
-  update_lead: 'Обработка заявки', import_clients: 'Импорт клиентов',
+  update_lead: 'Обработка заявки', import_clients: 'Импорт клиентов', specialist_photo: 'Фото специалиста', specialist_photo_delete: 'Удаление фото специалиста',
   create_slot: 'Новое занятие', generate_slots: 'Создано расписание', update_slot: 'Изменение занятия', cancel_slot: 'Отмена занятия',
   book: 'Запись', cancel_booking: 'Отмена записи', no_show: 'Неявка',
   update_settings: 'Изменение настроек центра', sale: 'Продажа', open_shift: 'Открыта смена', close_shift: 'Закрыта смена',
@@ -737,16 +737,18 @@ async function pageServices(main) {
         h('button', { class: 'btn small danger', onclick: () => modal('Удалить фото?', h('p', {}, 'Фото будет удалено из каталога.'), { okText: 'Удалить', danger: true, onOk: async () => { await api('DELETE', '/photos/' + pid); reload(); } }) }, '×'))),
       uploadButton(s.id, reload)))));
 }
-function uploadButton(serviceId, done) {
+function uploadButton(serviceId, done, { path = `/services/${serviceId}/photos`, method = 'POST', label = '+ Фото (без лиц детей)' } = {}) {
   const input = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', class: 'hidden' });
   input.addEventListener('change', async () => {
     const file = input.files[0]; if (!file) return;
     if (file.size > 2 * 1024 * 1024) { toast('Фото больше 2 МБ', true); return; }
     const data = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.readAsDataURL(file); });
-    await guard(() => api('POST', `/services/${serviceId}/photos`, { content_type: file.type, data }), 'Фото добавлено'); done();
+    await guard(() => api(method, path, { content_type: file.type, data }), 'Фото сохранено'); done();
   });
-  return h('div', {}, input, h('button', { class: 'btn small', onclick: () => input.click() }, '+ Фото (без лиц детей)'));
+  return h('div', {}, input, h('button', { class: 'btn small', type: 'button', onclick: () => input.click() }, label));
 }
+const specPhoto = (p) => p.photo_v ? h('img', { class: 'spec-photo', src: `/api/specialists/${p.id}/photo?v=${p.photo_v}`, alt: '' })
+  : h('div', { class: 'spec-photo empty-photo', 'aria-hidden': 'true' }, p.full_name.slice(0, 1));
 function editService(s, done) {
   modal(s ? 'Услуга' : 'Новая услуга', h('div', { class: 'stack' },
     s ? null : field('Код (латиница) *', h('input', { name: 'code', required: true, pattern: '[a-z][a-z0-9_]{1,30}' })),
@@ -768,7 +770,9 @@ async function pageSpecialists(main) {
   const reload = () => go('specialists');
   main.replaceChildren(h('div', { class: 'row between' }, h('h1', {}, 'Специалисты'), h('button', { class: 'btn primary', onclick: () => editSpecialist(null, services, reload) }, '+ Специалист')),
     h('div', { class: 'card' }, specialists.length ? h('div', { class: 'table-wrap' }, h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'Имя'), h('th', {}, 'Телефон'), h('th', {}, 'Услуги'), h('th', {}, ''))),
-      h('tbody', {}, specialists.map((p) => h('tr', {}, h('td', {}, h('b', {}, p.full_name), p.active ? null : h('span', { class: 'badge closed' }, ' неактивен'), p.bio ? h('div', { class: 'small muted' }, p.bio) : null),
+      h('tbody', {}, specialists.map((p) => h('tr', {}, h('td', {}, h('div', { class: 'row spec-cell' }, specPhoto(p), h('div', {}, h('b', {}, p.full_name), p.active ? null : h('span', { class: 'badge closed' }, ' неактивен'), p.bio ? h('div', { class: 'small muted' }, p.bio) : null,
+          h('div', { class: 'row' }, uploadButton(null, reload, { path: `/specialists/${p.id}/photo`, method: 'PUT', label: p.photo_v ? 'Заменить фото' : '+ Фото' }),
+            p.photo_v ? h('button', { class: 'btn small danger', onclick: () => modal('Удалить фото?', h('p', {}, 'Фото пропадёт с сайта.'), { okText: 'Удалить', danger: true, onOk: async () => { await api('DELETE', `/specialists/${p.id}/photo`); reload(); } }) }, 'Удалить фото') : null)))),
         h('td', {}, p.phone || '—'), h('td', {}, services.filter((s) => p.service_ids.includes(s.id)).map((s) => s.name_ru).join(', ') || '—'),
         h('td', {}, h('button', { class: 'btn small', onclick: () => editSpecialist(p, services, reload) }, 'Изменить'))))))) : h('div', { class: 'empty' }, 'Специалистов пока нет')));
 }

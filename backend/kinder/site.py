@@ -2,7 +2,7 @@
 from html import escape as e
 
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import HTMLResponse
+from starlette.responses import HTMLResponse, RedirectResponse
 
 from . import i18n
 
@@ -19,6 +19,7 @@ TEXT = {
                   'Запишитесь на удобный день и время прямо в боте.',
                   'Покажите QR-код из бота на ресепшене — посещение отметится само.'],
         'team': 'Специалисты', 'contacts': 'Ждём вас', 'address': 'Адрес', 'hours': 'Часы работы', 'phone': 'Телефон',
+        'more': 'Подробнее', 'no_bio': 'Скоро здесь появится рассказ о специалисте.',
         'map': 'Открыть на карте', 'staff': 'Вход для сотрудников', 'rules': 'Отмена записи в бассейн — бесплатно до 19:00 накануне.',
         'meta': 'Детский оздоровительный центр: массаж, гидромассаж и бассейн. Запись и абонементы в Telegram-боте.',
     },
@@ -34,6 +35,7 @@ TEXT = {
                   'Botning o‘zida qulay kun va vaqtga yoziling.',
                   "Qabulxonada botdagi QR-kodni ko'rsating — tashrif avtomatik belgilanadi."],
         'team': 'Mutaxassislar', 'contacts': 'Sizni kutamiz', 'address': 'Manzil', 'hours': 'Ish vaqti', 'phone': 'Telefon',
+        'more': 'Batafsil', 'no_bio': "Tez orada bu yerda mutaxassis haqida ma'lumot paydo bo'ladi.",
         'map': "Xaritada ko'rish", 'staff': 'Xodimlar uchun kirish', 'rules': "Basseynga yozuvni oldingi kuni soat 19:00 gacha bepul bekor qilish mumkin.",
         'meta': "Bolalar sog'lomlashtirish markazi: massaj, gidromassaj va basseyn. Yozilish va abonementlar Telegram botda.",
     },
@@ -110,9 +112,9 @@ def render(data, lang, public_url):
     team = [p for p in data['specialists'] if p.get('active', True)]
     team_html = ''
     if team:
-        team_html = f'''<section class="team wrap" aria-labelledby="team-h">
+        team_html = f'''<section id="team" class="team wrap" aria-labelledby="team-h">
   <h2 id="team-h">{T["team"]}</h2>
-  <ul class="people">{"".join(f'<li><div class="avatar" aria-hidden="true">{e(p["full_name"][:1])}</div><div><h3>{e(p["full_name"])}</h3><p class="muted">{", ".join(e(service_name(data, sid, lang)) for sid in p["service_ids"])}</p>{f"<p>{e(p['bio'])}</p>" if p.get("bio") else ""}</div></li>' for p in team)}</ul>
+  <ul class="people">{"".join(f'<li>{person_card(p, data, lang)}</li>' for p in team)}</ul>
 </section>'''
 
     contacts = []
@@ -129,31 +131,7 @@ def render(data, lang, public_url):
 
     steps = ''.join(f'<li><span class="step-n">{n}</span><p>{e(txt)}</p></li>' for n, txt in enumerate(T['steps'], 1))
     og = f'{public_url}/assets/img/welcome-{lang}.png' if public_url else ''
-    return f'''<!doctype html>
-<html lang="{lang}">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{T["title"]}</title>
-<meta name="description" content="{e(T["meta"])}">
-<meta property="og:title" content="{e(T["title"])}">
-<meta property="og:description" content="{e(T["meta"])}">
-{f'<meta property="og:image" content="{e(og)}">' if og else ''}
-<meta name="theme-color" content="#FF8A80">
-<link rel="icon" href="/admin/static/icon.svg" type="image/svg+xml">
-<link rel="preload" href="/assets/fonts/Nunito.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="/assets/site.css">
-</head>
-<body{' class="ny"' if data.get('new_year') else ''}>
-<header class="top wrap">
-  <a class="logo" href="/?lang={lang}"><img src="/admin/static/icon.svg" alt="" width="36" height="36">Kinder Spa</a>
-  <nav class="top-nav">
-    <a href="#services">{T["services"]}</a><a href="#prices">{T["prices"].split()[0]}</a><a href="#contacts">{T["contacts"]}</a>
-    <a class="lang" href="/?lang={T["other_code"]}" hreflang="{T["other_code"]}">{T["other_lang"]}</a>
-  </nav>
-</header>
-<main>
-<section class="hero wrap">
+    return page(T, lang, data, T['title'], T['meta'], og, f'/?lang={T["other_code"]}', f'''<section class="hero wrap">
   <div class="hero-text">
     {f'<p class="ny-greet">{T["ny"]}</p>' if data.get('new_year') else ''}
     <h1>{T["h1"]}</h1>
@@ -185,7 +163,36 @@ def render(data, lang, public_url):
     </div>
     <div class="cta">{"".join(cta)}</div>
   </div>
-</section>
+</section>''')
+
+
+def page(T, lang, data, title, description, og, other_lang_href, body):
+    """Common page frame: head, header with menu and language switch, footer."""
+    return f'''<!doctype html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(title)}</title>
+<meta name="description" content="{e(description)}">
+<meta property="og:title" content="{e(title)}">
+<meta property="og:description" content="{e(description)}">
+{f'<meta property="og:image" content="{e(og)}">' if og else ''}
+<meta name="theme-color" content="#FF8A80">
+<link rel="icon" href="/admin/static/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/assets/fonts/Nunito.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body{' class="ny"' if data.get('new_year') else ''}>
+<header class="top wrap">
+  <a class="logo" href="/?lang={lang}"><img src="/admin/static/icon.svg" alt="" width="36" height="36">Kinder Spa</a>
+  <nav class="top-nav">
+    <a href="/?lang={lang}#services">{T["services"]}</a><a href="/?lang={lang}#prices">{T["prices"].split()[0]}</a><a href="/?lang={lang}#contacts">{T["contacts"]}</a>
+    <a class="lang" href="{e(other_lang_href)}" hreflang="{T["other_code"]}">{T["other_lang"]}</a>
+  </nav>
+</header>
+<main>
+{body}
 </main>
 <footer class="foot wrap">
   <span>© Kinder Spa</span>
@@ -193,6 +200,45 @@ def render(data, lang, public_url):
 </footer>
 </body>
 </html>'''
+
+
+def photo_or_initial(p, cls):
+    if p.get('photo_v'):
+        return f'<img class="{cls}" src="/api/specialists/{p["id"]}/photo?v={p["photo_v"]}" alt="{e(p["full_name"])}" loading="lazy">'
+    return f'<div class="{cls} avatar" aria-hidden="true">{e(p["full_name"][:1])}</div>'
+
+
+def person_card(p, data, lang):
+    T = TEXT[lang]
+    services = ', '.join(e(service_name(data, sid, lang)) for sid in p['service_ids'])
+    bio = (p.get('bio') or '').strip()
+    short = e(bio if len(bio) <= 110 else bio[:110].rsplit(' ', 1)[0] + '…')
+    return (f'<a class="person" href="/specialist/{p["id"]}?lang={lang}">{photo_or_initial(p, "person-photo")}'
+            f'<div><h3>{e(p["full_name"])}</h3><p class="muted">{services}</p>'
+            + (f'<p class="person-bio">{short}</p>' if short else '') + f'<span class="more">{T["more"]} →</span></div></a>')
+
+
+def render_specialist(data, lang, public_url, p):
+    T = TEXT[lang]
+    services = ', '.join(e(service_name(data, sid, lang)) for sid in p['service_ids'])
+    bio = ''.join(f'<p>{e(par)}</p>' for par in (p.get('bio') or '').split('\n') if par.strip()) or f'<p class="muted">{T["no_bio"]}</p>'
+    bot = data['bot_username']
+    cta = f'<a class="btn btn-primary" href="https://t.me/{e(bot)}" rel="noopener">{T["book"]}</a>' if bot else ''
+    og = f'{public_url}/api/specialists/{p["id"]}/photo?v={p["photo_v"]}' if public_url and p.get('photo_v') else ''
+    body = f'''<section class="specialist wrap">
+  <a class="back" href="/?lang={lang}#team">← {T["team"]}</a>
+  <div class="specialist-card">
+    {photo_or_initial(p, "specialist-photo")}
+    <div class="specialist-text">
+      <h1>{e(p["full_name"])}</h1>
+      <p class="specialist-services">{services}</p>
+      <div class="specialist-bio">{bio}</div>
+      <div class="cta">{cta}</div>
+    </div>
+  </div>
+</section>'''
+    return page(T, lang, data, f'{p["full_name"]} — Kinder Spa', (p.get('bio') or T['meta'])[:160], og,
+                f'/specialist/{p["id"]}?lang={T["other_code"]}', body)
 
 
 def service_name(data, sid, lang):
@@ -212,11 +258,27 @@ def load(db, bot_username):
                 'new_year': A.new_year()}
 
 
-async def home(request):
+def pick_lang(request):
     lang = request.query_params.get('lang')
     if lang not in i18n.LANGS:
         accept = request.headers.get('accept-language', '')
         lang = 'uz' if accept.lower().startswith('uz') else 'ru'
+    return lang
+
+
+async def home(request):
+    lang = pick_lang(request)
     st = request.app.state
     data = await run_in_threadpool(load, st.db, getattr(st, 'bot_username', '') or '')
     return HTMLResponse(render(data, lang, st.public_url), headers={'Cache-Control': 'no-cache'})
+
+
+async def specialist(request):
+    lang = pick_lang(request)
+    st = request.app.state
+    data = await run_in_threadpool(load, st.db, getattr(st, 'bot_username', '') or '')
+    sid = request.path_params['id']
+    p = next((p for p in data['specialists'] if p['id'] == sid and p.get('active', True)), None)
+    if not p:
+        return RedirectResponse(f'/?lang={lang}#team', status_code=302)
+    return HTMLResponse(render_specialist(data, lang, st.public_url, p), headers={'Cache-Control': 'no-cache'})

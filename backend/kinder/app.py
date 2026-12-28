@@ -707,9 +707,8 @@ def service_update(x):
 IMAGE_MAGIC = {'image/jpeg': b'\xff\xd8\xff', 'image/png': b'\x89PNG', 'image/webp': b'RIFF'}
 
 
-@api('/services/{id}/photos', ('POST',))
-def photo_upload(x):
-    sid = ident(x.params['id'])
+def read_image(x):
+    """Validated (content_type, bytes) of an uploaded base64 image: jpeg/png/webp up to 2 MB."""
     ctype = x.body.get('content_type')
     if ctype not in IMAGE_MAGIC:
         raise ApiError(400, 'unsupported_image')
@@ -721,6 +720,13 @@ def photo_upload(x):
         raise ApiError(400, 'invalid_image')
     if len(data) > 2 * 1024 * 1024:
         raise ApiError(400, 'image_too_large')
+    return ctype, data
+
+
+@api('/services/{id}/photos', ('POST',))
+def photo_upload(x):
+    sid = ident(x.params['id'])
+    ctype, data = read_image(x)
     with x.c.transaction():
         found(x.one('SELECT id FROM services WHERE id=%s', (sid,)))
         if x.one('SELECT count(*) AS n FROM service_photos WHERE service_id=%s', (sid,))['n'] >= 10:
@@ -749,7 +755,8 @@ def photo_get(x):
 @api('/specialists', roles=None)
 def specialists_list(x):
     staff = x.user and x.user['role'] in STAFF
-    rows = x.all('SELECT id, full_name, phone, bio, active FROM specialists ORDER BY active DESC, full_name')
+    rows = x.all('''SELECT s.id, s.full_name, s.phone, s.bio, s.active, floor(extract(epoch FROM p.updated_at))::bigint AS photo_v
+        FROM specialists s LEFT JOIN specialist_photos p ON p.specialist_id = s.id ORDER BY s.active DESC, s.full_name''')
     links = x.all('SELECT specialist_id, service_id FROM specialist_services')
     out = []
     for r in rows:
@@ -760,6 +767,37 @@ def specialists_list(x):
         r['service_ids'] = [l['service_id'] for l in links if l['specialist_id'] == r['id']]
         out.append(r)
     return out
+
+
+@api('/specialists/{id}/photo', ('PUT',))
+def specialist_photo_put(x):
+    sid = ident(x.params['id'])
+    ctype, data = read_image(x)
+    with x.c.transaction():
+        found(x.one('SELECT id FROM specialists WHERE id=%s', (sid,)))
+        x.c.execute('''INSERT INTO specialist_photos(specialist_id, content_type, data) VALUES (%s,%s,%s)
+            ON CONFLICT (specialist_id) DO UPDATE SET content_type=EXCLUDED.content_type, data=EXCLUDED.data, updated_at=now()''',
+                    (sid, ctype, data))
+        x.audit('specialist_photo', 'specialist', sid)
+    return {'ok': True}
+
+
+@api('/specialists/{id}/photo', ('DELETE',))
+def specialist_photo_delete(x):
+    sid = ident(x.params['id'])
+    with x.c.transaction():
+        x.c.execute('DELETE FROM specialist_photos WHERE specialist_id=%s', (sid,))
+        x.audit('specialist_photo_delete', 'specialist', sid)
+    return {'ok': True}
+
+
+@api('/specialists/{id}/photo', roles=None)
+def specialist_photo_get(x):
+    row = found(x.one('''SELECT p.content_type, p.data FROM specialist_photos p JOIN specialists s ON s.id = p.specialist_id
+        WHERE p.specialist_id=%s AND s.active''', (ident(x.params['id']),)))
+    # URLs carry ?v=<updated_at>, so a new photo is a new URL
+    return Response(bytes(row['data']), media_type=row['content_type'],
+                    headers={'Cache-Control': 'public, max-age=604800', 'X-Content-Type-Options': 'nosniff'})
 
 
 def save_specialist(x, sid):
@@ -1615,7 +1653,7 @@ def create_app(database_url=None, connect=None, migrate=True, telegram_api=None)
             log.warning('superadmin bootstrap: %s', 'created' if created else 'skipped (already exists)')
 
     from . import site
-    routes = [Route('/health', health), Route('/', site.home), Mount('/assets', StaticFiles(directory=STATIC), name='assets'),
+    routes = [Route('/health', health), Route('/', site.home), Route('/specialist/{id:int}', site.specialist), Mount('/assets', StaticFiles(directory=STATIC), name='assets'),
               Route('/admin', lambda r: RedirectResponse('/admin/')), Route('/admin/', admin_index),
               Mount('/admin/static', StaticFiles(directory=STATIC), name='static'),
               Route('/telegram/webhook', telegram_webhook, methods=['POST']),
