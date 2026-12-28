@@ -194,3 +194,6 @@ body.ny .logo::after, body.ny .brand::after, body.ny header b::after { content: 
 @keyframes ny-blink { to { filter: brightness(1.35) saturate(1.2); } }
 @media (prefers-reduced-motion: reduce) { body.ny::before, body.ny::after { animation: none; } }
 @media print { body.ny::before, body.ny::after { display: none; } }
+
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortable:hover { color: var(--pom, #D7374A); }

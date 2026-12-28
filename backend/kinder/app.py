@@ -387,10 +387,14 @@ def staff_reset(x):
 CLIENT_COLS = 'c.id, c.full_name, c.phone, c.note, c.archived, c.created_at, c.user_id, u.login, u.enabled AS login_enabled'
 
 
+CLIENT_SORTS = {'id': 'c.id', '-id': 'c.id DESC', 'name': 'c.full_name, c.id', '-name': 'c.full_name DESC, c.id'}
+
+
 @api('/clients')
 def clients_list(x):
     q = (x.query.get('q') or '').strip()[:100]
     archived = x.query.get('archived') == '1'
+    order = CLIENT_SORTS.get(x.query.get('sort') or 'name', CLIENT_SORTS['name'])
     args = [archived]
     where = 'c.archived = %s'
     if q:
@@ -408,7 +412,7 @@ def clients_list(x):
     rows = x.all(f'''SELECT {CLIENT_COLS},
             (SELECT string_agg(ch.full_name, ', ' ORDER BY ch.id) FROM children ch WHERE ch.client_id=c.id AND NOT ch.archived) AS children,
             (SELECT count(*) FROM subscriptions s WHERE s.client_id=c.id AND s.status <> 'closed' AND s.ends_on >= %s) AS active_subscriptions
-        FROM clients c LEFT JOIN users u ON u.id=c.user_id WHERE {where} ORDER BY c.full_name LIMIT 200''',
+        FROM clients c LEFT JOIN users u ON u.id=c.user_id WHERE {where} ORDER BY {order} LIMIT 200''',
                  [today()] + args)
     return rows
 
@@ -440,6 +444,61 @@ def client_create(x):
                             (row['id'], text(child, 'full_name', max_len=200), day(child.get('birth_date'), 'birth_date')))
         x.audit('create_client', 'client', row['id'], full_name=full_name)
     return {'id': row['id']}
+
+
+@api('/clients/import', ('POST',), roles=('superadmin',))
+def clients_import(x):
+    """Bulk import (e.g. from BILLZ): rows [{name, phone, birth_date, note}], one row per child.
+    Rows sharing a phone become one parent with several children; re-running adds nothing new."""
+    rows = x.body.get('rows')
+    if not isinstance(rows, list) or not 0 < len(rows) <= 10000:
+        raise ApiError(400, 'invalid_field', 'rows')
+
+    def key_of(phone, name):
+        digits = re.sub(r'\D', '', phone)
+        return digits[-9:] if len(digits) >= 9 else 'name:' + name.lower()
+
+    groups, skipped = {}, 0
+    for r in rows:
+        name = ' '.join(str(r.get('name') or '').split())[:200] if isinstance(r, dict) else ''
+        if len(name) < 2:
+            skipped += 1
+            continue
+        phone = str(r.get('phone') or '').strip()[:50]
+        try:
+            birth = date.fromisoformat(str(r.get('birth_date') or '')[:10])
+        except ValueError:
+            birth = None
+        g = groups.setdefault(key_of(phone, name), {'phone': phone, 'kids': {}, 'notes': []})
+        g['kids'].setdefault(name.lower(), (name, birth))
+        note = str(r.get('note') or '').strip()[:300]
+        if note and note not in g['notes']:
+            g['notes'].append(note)
+
+    created = updated = kids_added = 0
+    with x.c.transaction():
+        existing = {}
+        for cl in x.all('SELECT id, full_name, phone FROM clients ORDER BY archived, id'):
+            existing.setdefault(key_of(cl['phone'], cl['full_name']), cl['id'])
+        known = {}
+        for ch in x.all('SELECT client_id, full_name FROM children'):
+            known.setdefault(ch['client_id'], set()).add(ch['full_name'].lower())
+        for key, g in groups.items():
+            cid = existing.get(key)
+            if cid is None:
+                full_name = ', '.join(n for n, _ in g['kids'].values())[:200]
+                note = '\n'.join(['Импорт из BILLZ'] + g['notes'])[:2000]
+                cid = x.one('INSERT INTO clients(full_name, phone, note) VALUES (%s,%s,%s) RETURNING id',
+                            (full_name, g['phone'], note))['id']
+                created += 1
+            new = [(n, b) for low, (n, b) in g['kids'].items() if low not in known.get(cid, set())]
+            if new and key in existing:
+                updated += 1
+            for n, b in new:
+                x.c.execute('INSERT INTO children(client_id, full_name, birth_date) VALUES (%s,%s,%s)', (cid, n, b))
+            kids_added += len(new)
+        x.audit('import_clients', 'client', None, created=created, updated=updated, children=kids_added, rows=len(rows))
+    return {'created': created, 'updated': updated, 'children_added': kids_added, 'skipped': skipped}
 
 
 @api('/clients/{id}', ('PATCH',))

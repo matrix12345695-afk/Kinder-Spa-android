@@ -275,9 +275,15 @@ async function pageClients(main) {
   let timer;
   const load = async () => {
     state.cache.clientQuery = q.value;
-    const rows = await api('GET', `/clients?q=${encodeURIComponent(q.value)}${archived.checked ? '&archived=1' : ''}`);
+    const sort = state.cache.clientSort || 'name';
+    const rows = await api('GET', `/clients?q=${encodeURIComponent(q.value)}&sort=${sort}${archived.checked ? '&archived=1' : ''}`);
+    // click a header: sort by it ascending, click again: descending
+    const sortTh = (key, label) => h('th', { class: 'sortable', tabindex: 0, 'aria-sort': sort === key ? 'ascending' : sort === '-' + key ? 'descending' : 'none',
+      onclick: () => { state.cache.clientSort = sort === key ? '-' + key : key; load(); },
+      onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } } },
+    label + (sort === key ? ' ▲' : sort === '-' + key ? ' ▼' : ''));
     list.replaceChildren(rows.length ? h('div', { class: 'table-wrap' }, h('table', {},
-      h('thead', {}, h('tr', {}, h('th', {}, '№'), h('th', {}, 'Родитель'), h('th', {}, 'Телефон'), h('th', {}, 'Дети'), h('th', {}, 'Абонементы'), h('th', {}, 'Приложение'))),
+      h('thead', {}, h('tr', {}, sortTh('id', '№'), sortTh('name', 'Родитель'), h('th', {}, 'Телефон'), h('th', {}, 'Дети'), h('th', {}, 'Абонементы'), h('th', {}, 'Приложение'))),
       h('tbody', {}, rows.map((r) => h('tr', { class: 'click', onclick: () => go('client', r.id) },
         h('td', { class: 'muted' }, r.id), h('td', {}, h('b', {}, r.full_name)), h('td', {}, r.phone || '—'), h('td', {}, r.children || '—'),
         h('td', {}, r.active_subscriptions ? h('span', { class: 'badge active' }, r.active_subscriptions) : h('span', { class: 'muted' }, '—')),
@@ -286,10 +292,25 @@ async function pageClients(main) {
   };
   q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
   archived.addEventListener('change', load);
-  main.replaceChildren(h('div', { class: 'row between' }, h('h1', {}, 'Клиенты'), h('button', { class: 'btn primary', onclick: () => newClient() }, '+ Новый клиент')),
+  const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true, onchange: () => importClients(file, load) });
+  main.replaceChildren(h('div', { class: 'row between' }, h('h1', {}, 'Клиенты'), h('div', { class: 'row' },
+    state.me.role === 'superadmin' ? h('button', { class: 'btn', onclick: () => file.click() }, 'Импорт из файла') : '', file,
+    h('button', { class: 'btn primary', onclick: () => newClient() }, '+ Новый клиент'))),
     h('div', { class: 'card' }, h('div', { class: 'row' }, q, h('label', { class: 'check' }, archived, 'Архив')), list));
   await load();
   q.focus();
+}
+async function importClients(input, reload) {
+  const f = input.files[0];
+  input.value = '';
+  if (!f) return;
+  let rows;
+  try { rows = JSON.parse(await f.text()); } catch { return toast('Это не файл импорта (нужен .json)', 'error'); }
+  if (!Array.isArray(rows) || !rows.length) return toast('В файле нет клиентов', 'error');
+  if (!confirm(`Загрузить ${rows.length} записей? Клиенты с тем же телефоном не дублируются.`)) return;
+  const r = await api('POST', '/clients/import', { rows });
+  toast(`Новых клиентов: ${r.created}, дополнено: ${r.updated}, детей добавлено: ${r.children_added}` + (r.skipped ? `, пропущено: ${r.skipped}` : ''));
+  await reload();
 }
 function newClient() {
   const kids = h('div', { class: 'stack' });
