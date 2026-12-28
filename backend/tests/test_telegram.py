@@ -343,3 +343,64 @@ def test_background_runs_daily_once_per_day_in_working_hours(monkeypatch, clock)
     with pytest.raises(asyncio.CancelledError):
         asyncio.run(appmod.background(None, object(), ''))
     assert [str(d) for d in calls] == ['2026-11-20', '2026-11-21']
+
+
+def test_new_parent_leaves_a_request(owner, chat, fake_telegram):
+    _, staff = owner.post('/api/staff', {'login': 'leadstaff', 'full_name': 'Ресепшен Заявки'}, expect=200)
+    reception = Chat(chat.anon, fake_telegram)
+    reception.login('leadstaff', staff['password'])
+
+    chat.send('/start')
+    welcome = chat.last()
+    assert 'Оставить заявку' in welcome['text'] and welcome['reply_markup']['keyboard'][0][0]['text'] == '📝 Оставить заявку'
+    chat.send('📝 Оставить заявку')
+    assert 'Как вас зовут' in chat.last()['text']
+    chat.send('Мама Заявка')
+    ask = chat.last()
+    assert ask['reply_markup']['keyboard'][0][0]['request_contact'] is True
+    chat.send('12')
+    assert 'Не похоже на номер' in chat.last()['text']
+    uid = next(_ids)   # phone shared with the Telegram button arrives as a contact, without text
+    chat.anon.call('POST', '/telegram/webhook', {'update_id': uid, 'message': {
+        'message_id': uid, 'chat': {'id': chat.id, 'type': 'private'}, 'from': {'id': chat.id, 'first_name': 'Тест'},
+        'contact': {'phone_number': '998907770011', 'user_id': chat.id}}}, token=None)
+    assert 'Имя и возраст' in chat.last()['text']
+    chat.send('Амир, 3 года')
+    labels = [row[0]['text'] for row in chat.last()['reply_markup']['keyboard']]
+    assert 'Бассейн' in labels and labels[-1] == 'Пока не знаю'
+    chat.send('Бассейн')
+    assert 'Заявка принята' in chat.last()['text']
+    assert fake_telegram.wait('sendMessage', reception.id, contains='Новая заявка')
+
+    _, leads = owner.get('/api/leads', expect=200)
+    lead = next(l for l in leads if l['chat_id'] == chat.id)
+    assert (lead['parent_name'], lead['phone'], lead['child'], lead['service']) == ('Мама Заявка', '998907770011', 'Амир, 3 года', 'Бассейн')
+    assert lead['match_client_id'] is None
+    _, cl = owner.post('/api/clients', {'full_name': 'Мама Заявка', 'phone': '+998 90 777 00 11'}, expect=200)
+    assert owner.get('/api/leads')[1][0]['match_client_id'] == cl['id']
+    owner.call('PATCH', f"/api/leads/{lead['id']}", {'status': 'done', 'client_id': cl['id']}, expect=200)
+    assert all(l['id'] != lead['id'] for l in owner.get('/api/leads')[1])
+    assert owner.get('/api/leads?status=done')[1][0]['client_id'] == cl['id']
+    assert owner.call('PATCH', f"/api/leads/{lead['id']}", {'status': 'bogus'})[0] == 400
+
+
+def test_invite_link_connects_parent_without_password(owner, chat, fake_telegram):
+    _, cl = owner.post('/api/clients', {'full_name': 'Приглашённая Мама', 'children': [{'full_name': 'Лола'}]}, expect=200)
+    _, inv = owner.post(f"/api/clients/{cl['id']}/invite", expect=200)
+    assert inv['url'].startswith('https://t.me/kinder_test_bot?start=inv_') and inv['qr'].startswith('data:image/png;base64,')
+    start = inv['url'].split('start=')[1]
+    assert len(start) <= 64
+
+    chat.send('/start ' + start)
+    msg = chat.last()
+    assert 'Готово' in msg['text'] and msg['reply_markup']['keyboard'][0][0]['text'] == BTN_QR
+    _, card = owner.get(f"/api/clients/{cl['id']}")
+    assert card['telegram_chats'] == 1 and card['login'] == f"kid{cl['id']}" and card['login_enabled']
+
+    other = Chat(chat.anon, fake_telegram)   # one-time: a second use is refused
+    other.send('/start ' + start)
+    assert 'недействительна' in other.last()['text']
+    _, inv2 = owner.post(f"/api/clients/{cl['id']}/invite", expect=200)   # second phone for the same family
+    other.send('/start ' + inv2['url'].split('start=')[1])
+    assert 'Готово' in other.last()['text']
+    assert owner.get(f"/api/clients/{cl['id']}")[1]['telegram_chats'] == 2

@@ -351,7 +351,7 @@ def booking_no_show(x):
 
 @api('/clients/{id}/bookings')
 def client_bookings(x):
-    return bookings_query(x, "b.client_id=%s AND sl.starts_at > now() - interval '30 days'", (ident(x.params['id']),))
+    return bookings_query(x, "b.client_id=%s AND sl.starts_at > %s", (ident(x.params['id']), now() - timedelta(days=30)))
 
 
 # ------------------------------------------------------------------ parent endpoints (app / bot share this logic)
@@ -391,7 +391,7 @@ def my_slots(x):
 
 @api('/my/bookings', roles=CLIENT)
 def my_bookings(x):
-    rows = bookings_query(x, "b.client_id=%s AND sl.starts_at > now() - interval '1 day' AND b.status='booked'", (my_client_id(x),))
+    rows = bookings_query(x, "b.client_id=%s AND sl.starts_at > %s AND b.status='booked'", (my_client_id(x), now() - timedelta(days=1)))
     for r in rows:
         r['free_cancel_until'] = late_cutoff(r['starts_at'])
         r.pop('client_phone', None)

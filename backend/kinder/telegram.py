@@ -11,6 +11,7 @@ import hmac
 import html
 import json
 import logging
+import re
 import os
 import secrets
 import urllib.error
@@ -367,7 +368,7 @@ def handle_update(db, tg, update, public_url=''):
         msg = update.get('message')
         if not msg or (msg.get('chat') or {}).get('type') != 'private':
             return
-        text = (msg.get('text') or '').strip()
+        text = (msg.get('text') or (msg.get('contact') or {}).get('phone_number') or '').strip()
         _dispatch(c, tg, msg['chat']['id'], text, (msg.get('from') or {}).get('first_name', ''), msg.get('message_id'), public_url)
 
 
@@ -403,7 +404,7 @@ def _set_lang(c, tg, chat_id, message_id, lang, first_name):
         tg.send(chat_id, help_text(user, lang), menu_for(user, lang))
     else:
         set_state(c, chat_id, 'await_login')
-        send_welcome(tg, chat_id, lang, t(lang, 'welcome'), NO_MENU)
+        send_welcome(tg, chat_id, lang, t(lang, 'welcome'), guest_menu(lang))
 
 
 def _dispatch(c, tg, chat_id, text, first_name, message_id, public_url):
@@ -429,6 +430,9 @@ def _dispatch(c, tg, chat_id, text, first_name, message_id, public_url):
         tg.send(chat_id, t(lang, 'logged_out'), NO_MENU)
         return
 
+    arg = text.split()[1] if command == '/start' and len(text.split()) > 1 else ''
+    if arg.startswith('inv_'):
+        return _accept_invite(c, tg, chat, arg[4:])
     if not user:
         return _login_flow(c, tg, chat, text, command, message_id)
 
@@ -447,14 +451,22 @@ def _dispatch(c, tg, chat_id, text, first_name, message_id, public_url):
     return _client_action(c, tg, chat_id, user, button, command, public_url, lang)
 
 
+def guest_menu(lang):
+    return {'keyboard': [[{'text': t(lang, 'btn_lead')}]], 'resize_keyboard': True, 'is_persistent': True}
+
+
 def _login_flow(c, tg, chat, text, command, message_id):
     chat_id, lang = chat['chat_id'], chat['lang']
+    if i18n.button_key(text) == 'btn_lead':
+        return _lead_flow(c, tg, chat, text, start=True)
+    if chat['state'].startswith('lead_') and not command:
+        return _lead_flow(c, tg, chat, text)
     if command in ('/start', '/login') or chat['state'] not in ('await_login', 'await_password'):
         if not chat['lang_chosen']:  # offer the language once; login continues in the default language meanwhile
             c.execute('UPDATE telegram_chats SET lang_chosen=true WHERE chat_id=%s', (chat_id,))
             tg.send(chat_id, t(lang, 'choose_lang'), LANG_KB)
         set_state(c, chat_id, 'await_login')
-        send_welcome(tg, chat_id, lang, t(lang, 'welcome'), NO_MENU)
+        send_welcome(tg, chat_id, lang, t(lang, 'welcome'), guest_menu(lang))
         return
     if chat['state'] == 'await_login':
         try:
@@ -502,6 +514,83 @@ def _login_flow(c, tg, chat, text, command, message_id):
         tg.send(chat_id, f"Готово, {e(user['full_name'] or '')}! ✅\n\n" + HELP_STAFF, staff_menu())
     else:
         tg.send(chat_id, t(lang, 'logged_in', name=e(user['full_name'] or '')) + '\n\n' + help_text(user, lang), client_menu(lang))
+
+
+LEADS_PER_DAY = 3  # per chat, against spam
+
+
+def _lead_flow(c, tg, chat, text, start=False):
+    """New parent leaves a request: name -> phone -> child -> service; reception is alerted in Telegram."""
+    chat_id, lang = chat['chat_id'], chat['lang']
+    if start:
+        set_state(c, chat_id, 'lead_name')
+        return tg.send(chat_id, t(lang, 'lead_ask_name'), NO_MENU)
+    state, data = chat['state'], dict(chat['state_data'] or {})
+    text = ' '.join(text.split())
+    if state == 'lead_name':
+        if len(text) < 2:
+            return tg.send(chat_id, t(lang, 'lead_ask_name'))
+        data['name'] = text[:100]
+        set_state(c, chat_id, 'lead_phone', data)
+        return tg.send(chat_id, t(lang, 'lead_ask_phone'), {'keyboard': [[{'text': t(lang, 'btn_send_phone'), 'request_contact': True}]],
+                                                             'resize_keyboard': True, 'one_time_keyboard': True})
+    if state == 'lead_phone':
+        if not 9 <= len(re.sub(r'\D', '', text)) <= 15:
+            return tg.send(chat_id, t(lang, 'lead_bad_phone'))
+        data['phone'] = text[:30]
+        set_state(c, chat_id, 'lead_child', data)
+        return tg.send(chat_id, t(lang, 'lead_ask_child'), NO_MENU)
+    if state == 'lead_child':
+        if len(text) < 2:
+            return tg.send(chat_id, t(lang, 'lead_ask_child'))
+        data['child'] = text[:200]
+        set_state(c, chat_id, 'lead_service', data)
+        names = [i18n.resolve(i18n.name(r['name_ru'], r['name_uz']), lang) for r in
+                 c.execute('SELECT name_ru, name_uz FROM services WHERE active ORDER BY sort, id').fetchall()]
+        rows = [[{'text': n}] for n in names] + [[{'text': t(lang, 'btn_dont_know')}]]
+        return tg.send(chat_id, t(lang, 'lead_ask_service'), {'keyboard': rows, 'resize_keyboard': True, 'one_time_keyboard': True})
+    # lead_service: anything typed or pressed is the answer
+    service = '' if i18n.button_key(text) == 'btn_dont_know' else text[:200]
+    with c.transaction():
+        recent = c.execute("SELECT count(*) AS n FROM leads WHERE chat_id=%s AND created_at > now() - interval '1 day'",
+                           (chat_id,)).fetchone()['n']
+        if recent < LEADS_PER_DAY:
+            lead = c.execute('''INSERT INTO leads(chat_id, parent_name, phone, child, service, lang)
+                VALUES (%s,%s,%s,%s,%s,%s) RETURNING id''',
+                             (chat_id, data.get('name', ''), data.get('phone', ''), data.get('child', ''), service, lang)).fetchone()
+            enqueue(c, staff_chats(c), f"📝 <b>Новая заявка №{lead['id']}</b>\n{e(data.get('name', ''))}, {e(data.get('phone', ''))}\n"
+                                       f"Ребёнок: {e(data.get('child', ''))}\nИнтересует: {e(service or 'не выбрано')}\n"
+                                       'Панель → «Заявки»')
+        set_state(c, chat_id, 'idle')
+    phone = (c.execute("SELECT value FROM center_settings WHERE key='phone'").fetchone() or {}).get('value') or ''
+    tg.send(chat_id, t(lang, 'lead_done', phone=t(lang, 'lead_call_us', phone=e(phone)) if phone else ''), guest_menu(lang))
+
+
+def _accept_invite(c, tg, chat, token):
+    """Parent opened the one-time link from reception: link this chat to the client, creating the login if needed."""
+    from . import app as A
+    chat_id, lang = chat['chat_id'], chat['lang']
+    with c.transaction():
+        inv = c.execute('''SELECT i.client_id, cl.full_name, cl.user_id, cl.archived FROM client_invites i
+            JOIN clients cl ON cl.id = i.client_id
+            WHERE i.token_hash=%s AND i.used_at IS NULL AND i.expires_at > now() FOR UPDATE OF i''',
+                        (sec.token_hash(token),)).fetchone()
+        if not inv or inv['archived']:
+            set_state(c, chat_id, 'idle')
+            tg.send(chat_id, t(lang, 'invite_bad'), guest_menu(lang))
+            return
+        uid = inv['user_id']
+        if not uid:
+            uid, _ = A.set_credentials(DbCtx(c), None, 'client', f"kid{inv['client_id']}", inv['full_name'])
+            c.execute('UPDATE clients SET user_id=%s WHERE id=%s', (uid, inv['client_id']))
+        else:
+            c.execute('UPDATE users SET enabled=true WHERE id=%s', (uid,))
+        user = c.execute('SELECT id, role, full_name, cred_version FROM users WHERE id=%s', (uid,)).fetchone()
+        c.execute('UPDATE client_invites SET used_at=now(), chat_id=%s WHERE token_hash=%s', (chat_id, sec.token_hash(token)))
+        c.execute('''UPDATE telegram_chats SET user_id=%s, cred_version=%s, state='idle', state_data='{}'::jsonb,
+            linked_at=now(), updated_at=now() WHERE chat_id=%s''', (uid, user['cred_version'], chat_id))
+        DbCtx(c, {'id': uid}).audit('telegram_invite', 'client', inv['client_id'], chat_id=chat_id)
+    tg.send(chat_id, t(lang, 'logged_in', name=e(user['full_name'] or '')) + '\n\n' + help_text(user, lang), client_menu(lang))
 
 
 def _client_action(c, tg, chat_id, user, button, command, public_url, lang):

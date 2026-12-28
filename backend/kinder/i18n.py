@@ -29,10 +29,27 @@ T = {
                     'uz': "🎄 Kinder Spa jamoasi sizni Yangi yil bilan tabriklaydi! Farzandlaringizga sog'lik va quvonch tilaymiz ❄️"},
     'welcome': {'ru': 'Здравствуйте! 👋 Добро пожаловать в <b>Kinder Spa</b> — детский центр массажа, гидромассажа и бассейна ❤️\n\n'
                       'Здесь можно записаться на занятие, показать QR-код на входе и следить за абонементом.\n\n'
-                      'Чтобы войти, отправьте <b>логин</b>, который вам выдали на ресепшене.\nОтменить: /cancel',
+                      '🆕 <b>Впервые у нас?</b> Нажмите «📝 Оставить заявку» — администратор перезвонит и запишет вас.\n\n'
+                      'Уже клиент? Тогда отправьте <b>логин</b>, который вам выдали на ресепшене.\nОтменить: /cancel',
                 'uz': 'Assalomu alaykum! 👋 <b>Kinder Spa</b> — bolalar massaji, gidromassaj va basseyn markaziga xush kelibsiz ❤️\n\n'
                       "Bu yerda mashg'ulotga yozilish, kirishda QR-kodni ko'rsatish va abonementni kuzatish mumkin.\n\n"
-                      'Kirish uchun qabulxonada berilgan <b>login</b>ni yuboring.\nBekor qilish: /cancel'},
+                      "🆕 <b>Birinchi marta?</b> «📝 Ariza qoldirish» tugmasini bosing — administrator qo'ng'iroq qilib, sizni yozib qo'yadi.\n\n"
+                      'Mijozmisiz? Qabulxonada berilgan <b>login</b>ni yuboring.\nBekor qilish: /cancel'},
+    'btn_lead': {'ru': '📝 Оставить заявку', 'uz': '📝 Ariza qoldirish'},
+    'btn_send_phone': {'ru': '📱 Отправить мой номер', 'uz': '📱 Raqamimni yuborish'},
+    'btn_dont_know': {'ru': 'Пока не знаю', 'uz': 'Hali bilmayman'},
+    'lead_ask_name': {'ru': 'Как вас зовут? Напишите имя родителя.', 'uz': 'Ismingiz nima? Ota-onaning ismini yozing.'},
+    'lead_ask_phone': {'ru': 'Ваш номер телефона? Нажмите кнопку «📱 Отправить мой номер» или напишите номер.',
+                       'uz': "Telefon raqamingiz? «📱 Raqamimni yuborish» tugmasini bosing yoki raqamni yozing."},
+    'lead_bad_phone': {'ru': 'Не похоже на номер. Пример: +998 90 123 45 67', 'uz': "Raqamga o'xshamaydi. Masalan: +998 90 123 45 67"},
+    'lead_ask_child': {'ru': 'Имя и возраст ребёнка? Например: Амир, 3 года',
+                       'uz': 'Bolaning ismi va yoshi? Masalan: Amir, 3 yosh'},
+    'lead_ask_service': {'ru': 'Что вас интересует?', 'uz': 'Sizni nima qiziqtiradi?'},
+    'lead_done': {'ru': 'Спасибо! ✅ Заявка принята. Администратор свяжется с вами в рабочее время.{phone}',
+                  'uz': "Rahmat! ✅ Ariza qabul qilindi. Administrator ish vaqtida siz bilan bog'lanadi.{phone}"},
+    'lead_call_us': {'ru': '\nЕсли срочно — звоните: {phone}', 'uz': "\nShoshilinch bo'lsa — qo'ng'iroq qiling: {phone}"},
+    'invite_bad': {'ru': 'Ссылка-приглашение недействительна или уже использована. Попросите на ресепшене новую.',
+                   'uz': "Taklif havolasi yaroqsiz yoki allaqachon ishlatilgan. Qabulxonadan yangisini so'rang."},
     'bad_login': {'ru': 'Логин состоит из латинских букв и цифр, например <code>kid12</code>. Попробуйте ещё раз.',
                   'uz': "Login lotin harflari va raqamlardan iborat, masalan <code>kid12</code>. Qaytadan urinib ko'ring."},
     'ask_password': {'ru': 'Теперь отправьте <b>пароль</b>. Сообщение с паролем я сразу удалю.',

@@ -1,3 +1,5 @@
+from urllib.parse import quote
+
 from test_api import mk_client
 
 
@@ -29,7 +31,7 @@ def test_clients_import_groups_by_phone_and_is_repeatable(owner):
 def test_clients_sort(owner):
     a = mk_client(owner, 'Яковлева Сорт', phone='+998 90 000 00 01')
     b = mk_client(owner, 'Абрамова Сорт', phone='+998 90 000 00 02')
-    ids = lambda sort: [c['id'] for c in owner.get(f'/api/clients?q=Сорт&sort={sort}')[1]]
+    ids = lambda sort: [c['id'] for c in owner.get(f'/api/clients?q={quote("Сорт")}&sort={sort}')[1]]
     assert ids('id') == [a['id'], b['id']] and ids('-id') == [b['id'], a['id']]
     assert ids('name') == [b['id'], a['id']] and ids('-name') == [a['id'], b['id']]
     assert ids('bogus') == ids('name')   # unknown value falls back to the default

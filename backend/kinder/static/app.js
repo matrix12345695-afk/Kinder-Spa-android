@@ -3,6 +3,7 @@
 
 const ERRORS = {
   invalid_credentials: 'Неверный логин или пароль', too_many_attempts: 'Слишком много попыток. Подождите 15 минут',
+  bot_not_configured: 'Telegram-бот не подключён',
   unauthorized: 'Сессия истекла, войдите снова', forbidden: 'Недостаточно прав', not_found: 'Не найдено',
   field_required: 'Заполните обязательное поле', invalid_field: 'Некорректное значение', field_too_long: 'Слишком длинное значение',
   reason_required: 'Укажите причину (не короче 3 символов)', already_exists: 'Такая запись уже существует',
@@ -40,7 +41,8 @@ const ACTIONS = {
   adjust: 'Корректировка', close: 'Закрытие', create_staff: 'Новый сотрудник', update_staff: 'Изменение сотрудника',
   reset_password: 'Сброс пароля', change_password: 'Смена пароля', create_service: 'Новая услуга', update_service: 'Изменение услуги',
   add_photo: 'Добавлено фото', delete_photo: 'Удалено фото', create_specialist: 'Новый специалист', update_specialist: 'Изменение специалиста',
-  export: 'Выгрузка отчёта', export_backup: 'Резервная копия', payment: 'Оплата', void_payment: 'Отмена оплаты', telegram_link: 'Вход в Telegram-бот',
+  export: 'Выгрузка отчёта', export_backup: 'Резервная копия', payment: 'Оплата', void_payment: 'Отмена оплаты', telegram_link: 'Вход в Telegram-бот', telegram_invite: 'Вход в бот по приглашению', create_invite: 'Приглашение в бот',
+  update_lead: 'Обработка заявки', import_clients: 'Импорт клиентов',
   create_slot: 'Новое занятие', generate_slots: 'Создано расписание', update_slot: 'Изменение занятия', cancel_slot: 'Отмена занятия',
   book: 'Запись', cancel_booking: 'Отмена записи', no_show: 'Неявка',
   update_settings: 'Изменение настроек центра', sale: 'Продажа', open_shift: 'Открыта смена', close_shift: 'Закрыта смена',
@@ -192,7 +194,7 @@ function renderLogin() {
 }
 
 const PAGES = [
-  ['today', 'Сегодня'], ['sale', 'Новая продажа'], ['scan', 'Сканер QR'], ['clients', 'Клиенты'], ['subscriptions', 'Абонементы'], ['schedule', 'Расписание'], ['visits', 'Посещения'], ['cash', 'Касса'], ['shifts', 'Кассовые смены'],
+  ['today', 'Сегодня'], ['leads', 'Заявки'], ['sale', 'Новая продажа'], ['scan', 'Сканер QR'], ['clients', 'Клиенты'], ['subscriptions', 'Абонементы'], ['schedule', 'Расписание'], ['visits', 'Посещения'], ['cash', 'Касса'], ['shifts', 'Кассовые смены'],
   ['services', 'Услуги'], ['specialists', 'Специалисты'], ['plans', 'Тарифы'], ['reports', 'Отчёты'],
   ['staff', 'Сотрудники', 'superadmin'], ['settings', 'Настройки центра', 'superadmin'], ['audit', 'Журнал'],
 ];
@@ -228,7 +230,7 @@ function go(page, arg) {
   shell();
   const main = $('#main');
   main.append(h('div', { class: 'muted' }, 'Загрузка…'));
-  const render = { today: pageToday, scan: pageScan, clients: pageClients, client: pageClient, subscriptions: pageSubscriptions,
+  const render = { today: pageToday, leads: pageLeads, scan: pageScan, clients: pageClients, client: pageClient, subscriptions: pageSubscriptions,
     visits: pageVisits, cash: pageCash, sale: pageSale, shifts: pageShifts, schedule: pageSchedule, services: pageServices, specialists: pageSpecialists, plans: pagePlans, reports: pageReports, staff: pageStaff, audit: pageAudit, settings: pageSettings }[page] || pageToday;
   Promise.resolve(render(main, arg)).catch((e) => { main.replaceChildren(h('div', { class: 'card' }, errText(e))); });
 }
@@ -312,21 +314,72 @@ async function importClients(input, reload) {
   toast(`Новых клиентов: ${r.created}, дополнено: ${r.updated}, детей добавлено: ${r.children_added}` + (r.skipped ? `, пропущено: ${r.skipped}` : ''));
   await reload();
 }
-function newClient() {
+// pre: prefill (from a lead); onCreated(id): runs before navigating. Without a lead the sale opens right away.
+function newClient(pre = {}, onCreated) {
   const kids = h('div', { class: 'stack' });
-  const addKid = () => kids.append(h('div', { class: 'row kid' }, h('input', { placeholder: 'Имя ребёнка', 'data-kid': 'name' }), h('input', { type: 'date', 'data-kid': 'birth' })));
-  addKid();
+  const addKid = (name = '') => kids.append(h('div', { class: 'row kid' }, h('input', { placeholder: 'Имя ребёнка', 'data-kid': 'name', value: name }), h('input', { type: 'date', 'data-kid': 'birth' })));
+  addKid(pre.child || '');
   modal('Новый клиент', h('div', { class: 'stack' },
-    field('ФИО родителя *', h('input', { name: 'full_name', required: true, minlength: 2 })),
-    field('Телефон', h('input', { name: 'phone', type: 'tel', placeholder: '+998 __ ___ __ __' })),
-    field('Заметка', h('textarea', { name: 'note' })),
-    h('h3', {}, 'Дети'), kids, h('button', { class: 'btn small', type: 'button', onclick: addKid }, '+ ещё ребёнок')),
-  { okText: 'Создать', onOk: async (f) => {
+    field('ФИО родителя *', h('input', { name: 'full_name', required: true, minlength: 2, value: pre.full_name || '' })),
+    field('Телефон', h('input', { name: 'phone', type: 'tel', placeholder: '+998 __ ___ __ __', value: pre.phone || '' })),
+    field('Заметка', h('textarea', { name: 'note' }, pre.note || '')),
+    h('h3', {}, 'Дети'), kids, h('button', { class: 'btn small', type: 'button', onclick: () => addKid() }, '+ ещё ребёнок')),
+  { okText: onCreated ? 'Создать' : 'Создать и перейти к продаже', onOk: async (f) => {
     const d = readForm(f);
     d.children = [...kids.querySelectorAll('.kid')].map((k) => ({ full_name: k.querySelector('[data-kid=name]').value.trim(), birth_date: k.querySelector('[data-kid=birth]').value || null })).filter((k) => k.full_name);
     const r = await api('POST', '/clients', d);
-    toast('Клиент создан'); go('client', r.id);
+    if (onCreated) { await onCreated(r.id); toast('Клиент создан'); go('client', r.id); return; }
+    toast('Клиент создан — оформите продажу'); go('sale', r.id);
   } });
+}
+
+/* ------------------------------------------------------------- leads */
+const LEAD_STATUS = { new: 'новая', done: 'обработана', rejected: 'отклонена' };
+async function pageLeads(main) {
+  const filter = h('select', {}, h('option', { value: 'new' }, 'Новые'), h('option', { value: 'done' }, 'Обработанные'),
+    h('option', { value: 'rejected' }, 'Отклонённые'), h('option', { value: 'all' }, 'Все'));
+  filter.value = state.cache.leadFilter || 'new';
+  const list = h('div', {});
+  const load = async () => {
+    state.cache.leadFilter = filter.value;
+    const rows = await api('GET', '/leads?status=' + filter.value);
+    const finish = (l, status, clientId) => api('PATCH', '/leads/' + l.id, { status, client_id: clientId || null });
+    list.replaceChildren(rows.length ? h('div', { class: 'table-wrap' }, h('table', {},
+      h('thead', {}, h('tr', {}, h('th', {}, '№'), h('th', {}, 'Когда'), h('th', {}, 'Родитель'), h('th', {}, 'Телефон'), h('th', {}, 'Ребёнок'),
+        h('th', {}, 'Интересует'), h('th', {}, 'Статус'), h('th', {}, ''))),
+      h('tbody', {}, rows.map((l) => h('tr', {},
+        h('td', { class: 'muted' }, l.id), h('td', {}, fmtDateTime(l.created_at)), h('td', {}, h('b', {}, l.parent_name)),
+        h('td', {}, h('a', { href: 'tel:' + l.phone.replace(/[^\d+]/g, '') }, l.phone)), h('td', {}, l.child), h('td', {}, l.service || '—'),
+        h('td', {}, h('span', { class: 'badge' + (l.status === 'new' ? ' active' : '') }, LEAD_STATUS[l.status]),
+          l.handled_by_name ? h('div', { class: 'small muted' }, l.handled_by_name) : null),
+        h('td', {}, h('div', { class: 'row' },
+          l.client_id ? h('button', { class: 'btn small', onclick: () => go('client', l.client_id) }, 'Карточка клиента') : null,
+          l.status === 'new' && l.match_client_id ? h('button', { class: 'btn small primary', onclick: async () => {
+            await finish(l, 'done', l.match_client_id); go('client', l.match_client_id);
+          } }, 'Уже клиент — открыть') : null,
+          l.status === 'new' && !l.match_client_id ? h('button', { class: 'btn small primary', onclick: () => newClient(
+            { full_name: l.parent_name, phone: l.phone, child: l.child.split(',')[0].trim(), note: `Заявка из бота №${l.id}: ${l.child}${l.service ? '; ' + l.service : ''}` },
+            (id) => finish(l, 'done', id)) }, 'Создать клиента') : null,
+          l.status === 'new' ? h('button', { class: 'btn small', onclick: async () => { await finish(l, 'rejected'); toast('Заявка отклонена'); load(); } }, 'Отклонить') : null,
+          l.status !== 'new' && !l.client_id ? h('button', { class: 'btn small', onclick: async () => { await finish(l, 'new'); load(); } }, 'Вернуть в новые') : null))))))) :
+      h('div', { class: 'empty' }, filter.value === 'new' ? 'Новых заявок нет' : 'Пусто'));
+  };
+  filter.addEventListener('change', load);
+  main.replaceChildren(h('h1', {}, 'Заявки'),
+    h('p', { class: 'muted' }, 'Новые родители оставляют заявку в Telegram-боте кнопкой «📝 Оставить заявку». Администраторам, подключённым к боту, сразу приходит уведомление.'),
+    h('div', { class: 'card' }, h('div', { class: 'row' }, filter), list));
+  await load();
+}
+async function inviteToBot(c) {
+  const r = await guard(() => api('POST', `/clients/${c.id}/invite`, {}));
+  const link = h('input', { class: 'mono', readonly: true, value: r.url, onclick: (ev) => ev.target.select() });
+  modal('Приглашение в Telegram-бот', h('div', { class: 'stack invite' },
+    h('p', {}, 'Родитель наводит камеру телефона на QR-код (или открывает ссылку) — бот откроется и сам подключит его к карточке. Логин и пароль не нужны.'),
+    h('img', { src: r.qr, alt: 'QR-код приглашения', width: 240, height: 240 }),
+    field('Ссылка (можно отправить родителю в Telegram или WhatsApp)', link),
+    h('button', { class: 'btn', type: 'button', onclick: async () => { await navigator.clipboard.writeText(r.url); toast('Ссылка скопирована'); } }, 'Скопировать ссылку'),
+    h('p', { class: 'small muted' }, `Одноразовая, действует ${7} дней. Новое приглашение отменяет старое.`)),
+  { hideOk: true, cancelText: 'Готово' });
 }
 
 async function pageClient(main, id) {
@@ -350,11 +403,12 @@ async function pageClient(main, id) {
             k.archived ? h('span', { class: 'badge closed' }, ' архив') : null, k.note ? h('div', { class: 'small muted' }, k.note) : null),
           h('button', { class: 'btn small', onclick: () => editChild(c.id, k, reload) }, 'Изменить')))) : h('div', { class: 'muted' }, 'Не добавлены')),
       h('div', { class: 'card' }, h('h2', {}, 'Доступ в приложение'),
+        h('button', { class: 'btn primary', onclick: () => inviteToBot(c), disabled: c.archived }, c.telegram_chats ? 'Подключить ещё телефон (QR)' : 'Пригласить в бот по QR'),
         c.login ? h('div', { class: 'stack' }, h('div', {}, 'Логин: ', h('b', { class: 'mono' }, c.login), ' ', c.login_enabled ? h('span', { class: 'badge active' }, 'активен') : h('span', { class: 'badge bad' }, 'отключён')),
           h('div', { class: 'small' }, 'Telegram-бот: ', c.telegram_chats ? h('span', { class: 'badge active' }, 'подключён') : h('span', { class: 'muted' }, 'не подключён (войти можно тем же логином)')),
           h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => issueLogin(c, reload) }, c.login_enabled ? 'Сбросить пароль' : 'Включить с новым паролем'),
             c.login_enabled ? h('button', { class: 'btn danger', onclick: () => disableLogin(c, reload) }, 'Отключить') : null))
-          : h('div', { class: 'stack' }, h('div', { class: 'muted' }, 'Логин ещё не выдан'), h('button', { class: 'btn', onclick: () => issueLogin(c, reload), disabled: c.archived }, 'Выдать логин и пароль')))),
+          : h('div', { class: 'stack' }, h('div', { class: 'muted' }, 'Логин ещё не выдан — проще пригласить по QR'), h('button', { class: 'btn', onclick: () => issueLogin(c, reload), disabled: c.archived }, 'Выдать логин и пароль')))),
     h('div', { class: 'card' }, h('h2', {}, 'Абонементы'),
       c.subscriptions.length ? c.subscriptions.map((s) => subCard(s, activeKids, specialists, reload)) : h('div', { class: 'empty' }, 'Абонементов нет')),
     h('div', { class: 'card' }, h('h2', {}, 'Записи'), bookingsBox),

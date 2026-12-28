@@ -26,6 +26,7 @@ from . import security as sec
 from . import telegram as tgbot
 from . import i18n
 from .db import Database, sqlstate
+from .qr import qr_png
 
 log = logging.getLogger('kinder')
 ZONE = ZoneInfo('Asia/Tashkent')
@@ -553,6 +554,65 @@ def client_credentials_disable(x):
         if cl['user_id']:
             x.c.execute('UPDATE users SET enabled=false, cred_version=cred_version+1 WHERE id=%s', (cl['user_id'],))
         x.audit('disable_client_login', 'client', cid)
+    return {'ok': True}
+
+
+INVITE_DAYS = 7
+
+
+@api('/clients/{id}/invite', ('POST',))
+def client_invite(x):
+    """One-time Telegram link: the parent opens it and the bot links the chat to this client, no password."""
+    cid = ident(x.params['id'])
+    bot = getattr(x.request.app.state, 'bot_username', '') or ''
+    if not bot:
+        raise ApiError(409, 'bot_not_configured')
+    token = sec.new_token()
+    with x.c.transaction():
+        cl = found(x.one('SELECT id, archived FROM clients WHERE id=%s FOR UPDATE', (cid,)))
+        if cl['archived']:
+            raise ApiError(400, 'client_archived')
+        x.c.execute('UPDATE client_invites SET expires_at=least(expires_at, now()) WHERE client_id=%s AND used_at IS NULL', (cid,))
+        row = x.one('''INSERT INTO client_invites(token_hash, client_id, created_by, expires_at)
+            VALUES (%s,%s,%s, now() + make_interval(days => %s)) RETURNING expires_at''',
+                    (sec.token_hash(token), cid, x.user['id'], INVITE_DAYS))
+        x.audit('create_invite', 'client', cid)
+    url = f'https://t.me/{bot}?start=inv_{token}'
+    return {'url': url, 'expires_at': row['expires_at'],
+            'qr': 'data:image/png;base64,' + base64.b64encode(qr_png(url, scale=8)).decode()}
+
+
+# ---------------------------------------------------------------- leads (requests from new parents)
+
+LEAD_STATUSES = ('new', 'done', 'rejected')
+
+
+@api('/leads')
+def leads_list(x):
+    status = x.query.get('status') or 'new'
+    where, args = ('l.status=%s', [status]) if status in LEAD_STATUSES else ('true', [])
+    return x.all(f'''SELECT l.*, u.full_name AS handled_by_name,
+            (SELECT c.id FROM clients c WHERE length(regexp_replace(l.phone, '\\D', '', 'g')) >= 9
+               AND right(regexp_replace(c.phone, '\\D', '', 'g'), 9) = right(regexp_replace(l.phone, '\\D', '', 'g'), 9)
+             ORDER BY c.archived, c.id LIMIT 1) AS match_client_id
+        FROM leads l LEFT JOIN users u ON u.id=l.handled_by WHERE {where} ORDER BY l.id DESC LIMIT 300''', args)
+
+
+@api('/leads/{id}', ('PATCH',))
+def lead_update(x):
+    lid = ident(x.params['id'])
+    status = x.body.get('status')
+    if status not in LEAD_STATUSES:
+        raise ApiError(400, 'invalid_field', 'status')
+    client_id = ident(x.body['client_id']) if x.body.get('client_id') else None
+    with x.c.transaction():
+        found(x.one('SELECT id FROM leads WHERE id=%s FOR UPDATE', (lid,)))
+        if client_id:
+            found(x.one('SELECT id FROM clients WHERE id=%s', (client_id,)))
+        x.c.execute('''UPDATE leads SET status=%s, client_id=coalesce(%s, client_id), note=%s,
+            handled_by=%s, handled_at=now() WHERE id=%s''',
+                    (status, client_id, text(x.body, 'note', max_len=2000), x.user['id'], lid))
+        x.audit('update_lead', 'lead', lid, status=status, client_id=client_id)
     return {'ok': True}
 
 
@@ -1287,7 +1347,7 @@ def my_qr(x):
     expires = now() + timedelta(seconds=sec.QR_SECONDS)
     with x.c.transaction():
         x.c.execute('UPDATE qr_tokens SET expires_at=least(expires_at, %s) WHERE client_id=%s AND used_at IS NULL', (now(), cl['id']))
-        x.c.execute('DELETE FROM qr_tokens WHERE expires_at < now() - interval \'30 days\'')
+        x.c.execute('DELETE FROM qr_tokens WHERE expires_at < %s', (now() - timedelta(days=30),))
         x.c.execute('INSERT INTO qr_tokens(token_hash, client_id, expires_at) VALUES (%s,%s,%s)', (sec.token_hash(token), cl['id'], expires))
     return {'code': QR_PREFIX + token, 'expires_at': expires, 'ttl_seconds': sec.QR_SECONDS}
 

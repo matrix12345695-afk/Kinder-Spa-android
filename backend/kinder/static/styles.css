@@ -197,3 +197,4 @@ body.ny .logo::after, body.ny .brand::after, body.ny header b::after { content: 
 
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 th.sortable:hover { color: var(--pom, #D7374A); }
+.invite img { align-self: center; image-rendering: pixelated; }

@@ -50,6 +50,10 @@ def test_reception_workflow(page, server):
     pg.fill('.modal input[name=phone]', '+998 90 777 66 55')
     pg.fill('.modal [data-kid=name]', 'Амир')
     pg.click('.modal button[type=submit]')
+    pg.wait_for_selector('h1:has-text("Новая продажа")')   # a new client goes straight to the sale
+    assert 'Браузерова Мадина' in pg.inner_text('main')
+    pg.click('nav >> text=Клиенты')
+    pg.click('td:has-text("Браузерова Мадина")')
     pg.wait_for_selector('h1:has-text("Браузерова Мадина")')
     assert pg.inner_text('h1').strip() == 'Браузерова Мадина'
     assert '+998 90 777 66 55' in pg.inner_text('main')
