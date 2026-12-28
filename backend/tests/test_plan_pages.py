@@ -42,3 +42,11 @@ def test_plan_page_with_photo_and_description(owner, anon, server):
     url, _ = get(server, f'/plan/{pid}?lang=ru')
     assert url.endswith('/?lang=ru#prices')
     assert anon.call('GET', f'/api/plans/{pid}/photo?v={v}')[0] == 404
+
+
+def test_call_button_shows_number_and_instagram_is_clean(owner, server):
+    owner.call('PATCH', '/api/settings', {'phone': '+998 91 795 94 94',
+                                          'instagram': 'https://www.instagram.com/kinderspa.uz?igsh=MXFiem=='}, expect=200)
+    _, home = get(server, '/?lang=ru')
+    assert 'href="tel:+998917959494"' in home and '📞 +998 91 795 94 94</a>' in home
+    assert 'href="https://www.instagram.com/kinderspa.uz"' in home and '@kinderspa.uz</a>' in home and 'igsh' not in home

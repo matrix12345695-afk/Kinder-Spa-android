@@ -112,7 +112,7 @@ def render(data, lang, public_url):
     if book_url:
         cta.append(f'<a class="btn btn-primary" href="{e(book_url)}" rel="noopener">{T["book"]}</a>')
     if phone_href:
-        cta.append(f'<a class="btn btn-ghost" href="{e(phone_href)}">{T["call"]}</a>')
+        cta.append(f'<a class="btn btn-ghost" href="{e(phone_href)}" aria-label="{T["call"]} {e(s["phone"])}">📞 {e(s["phone"])}</a>')  # number visible: on a computer tel: only opens an app chooser
 
     # cheapest plan per service (only single-service plans count as "from")
     from_price = {}
@@ -169,8 +169,11 @@ def render(data, lang, public_url):
     if s['phone']:
         contacts.append(f'<div><dt>{T["phone"]}</dt><dd><a href="{e(phone_href)}">{e(s["phone"])}</a></dd></div>')
     if s['instagram']:
-        handle = s['instagram'].rstrip('/').rsplit('/', 1)[-1]
-        contacts.append(f'<div><dt>Instagram</dt><dd><a href="{e(s["instagram"])}" rel="noopener">@{e(handle)}</a></dd></div>')
+        ig = s['instagram'].strip().split('?', 1)[0].split('#', 1)[0].rstrip('/')  # drop share-tracking like ?igsh=...
+        if not ig.startswith('http'):
+            ig = 'https://instagram.com/' + ig.lstrip('@')
+        handle = ig.rsplit('/', 1)[-1]
+        contacts.append(f'<div><dt>Instagram</dt><dd><a href="{e(ig)}" rel="noopener">@{e(handle)}</a></dd></div>')
 
     steps = ''.join(f'<li><span class="step-n">{n}</span><p>{e(txt)}</p></li>' for n, txt in enumerate(T['steps'], 1))
     og = f'{public_url}/assets/img/welcome-{lang}.png' if public_url else ''
